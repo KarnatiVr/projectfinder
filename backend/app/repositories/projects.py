@@ -1,11 +1,13 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.models import (
+    Commit,
     CreditConfirmation,
     JoinRequest,
     Membership,
@@ -14,9 +16,11 @@ from app.models import (
     ProjectLink,
     ProjectMark,
     ProjectRole,
+    Review,
+    SetupStep,
     Task,
 )
-from app.models.project import FINISHED, OPEN
+from app.models.project import FINISHED, OPEN, REVIEW
 from app.repositories.base import Repository
 
 # The feed scores projects in Python, so it looks at the newest ones only. When Karma Sphere has
@@ -78,20 +82,21 @@ class ProjectRepository(Repository):
         return filters
 
     def of_member(self, user_id: UUID) -> Sequence[Project]:
-        """Open and finished projects this person is on now."""
+        """Projects this person is on now."""
         query = (
             select(Project)
             .join(Membership, Membership.project_id == Project.id)
             .where(
                 Membership.user_id == user_id,
                 Membership.left_at.is_(None),
-                Project.status.in_((OPEN, FINISHED)),
+                Project.status.in_((OPEN, REVIEW, FINISHED)),
             )
             .order_by(Project.status.desc(), Project.created_at.desc())
         )
         return self._session.scalars(query).all()
 
     def active_count(self, user_id: UUID) -> int:
+        """Teams this person is building in. Projects they mentor don't count."""
         query = (
             select(func.count())
             .select_from(Membership)
@@ -99,10 +104,59 @@ class ProjectRepository(Repository):
             .where(
                 Membership.user_id == user_id,
                 Membership.left_at.is_(None),
-                Project.status == OPEN,
+                Project.owner_id != user_id,
+                Project.status.in_((OPEN, REVIEW)),
             )
         )
         return self._session.scalar(query) or 0
+
+    def owned_count(self, user_id: UUID, *statuses: str) -> int:
+        query = select(func.count()).where(
+            Project.owner_id == user_id, Project.status.in_(statuses)
+        )
+        return self._session.scalar(query) or 0
+
+    def finished(self, topic: str = "", rank: str = "") -> Sequence[Project]:
+        query = select(Project).where(Project.status == FINISHED, Project.rank != "")
+        if topic:
+            query = query.where(Project.topic == topic)
+        if rank:
+            query = query.where(Project.rank == rank)
+        return self._session.scalars(query.order_by(Project.finished_at.desc()).limit(200)).all()
+
+    def with_repo(self) -> Sequence[Project]:
+        """Projects being built that have a repository to look at."""
+        query = select(Project).where(
+            Project.status == OPEN, Project.steps.any(SetupStep.key == "repo")
+        )
+        return self._session.scalars(query).all()
+
+    def repo_is_used(self, url: str, by_another_than: UUID) -> bool:
+        query = select(SetupStep.project_id).where(
+            SetupStep.key == "repo",
+            func.lower(SetupStep.url) == url.lower(),
+            SetupStep.project_id != by_another_than,
+        )
+        return self._session.scalar(query.limit(1)) is not None
+
+    # Commits
+
+    def add_commits(self, commits: Sequence[Commit]) -> None:
+        for commit in commits:
+            self._session.merge(commit)
+
+    def commits(self, project_id: UUID, since: datetime) -> Sequence[Commit]:
+        query = select(Commit).where(Commit.project_id == project_id, Commit.committed_at >= since)
+        return self._session.scalars(query.order_by(Commit.committed_at.desc())).all()
+
+    def last_commit_at(self, project_id: UUID) -> datetime | None:
+        return self._session.scalar(
+            select(func.max(Commit.committed_at)).where(Commit.project_id == project_id)
+        )
+
+    def commit_counts(self, project_id: UUID) -> dict[str, int]:
+        query = select(Commit.author, func.count()).where(Commit.project_id == project_id)
+        return dict(self._session.execute(query.group_by(Commit.author)).tuples().all())
 
     def confirmed_work(self, user_id: UUID) -> Sequence[Membership]:
         """Finished projects where a teammate confirmed what this person did."""
@@ -225,6 +279,12 @@ class RequestRepository(Repository):
 class WorkspaceRepository(Repository):
     """What a team keeps together: tasks, messages and links."""
 
+    def drop_tasks_of(self, project_id: UUID, user_id: UUID) -> None:
+        """Unfinished tasks go back to the list when somebody leaves."""
+        for task in self.tasks(project_id):
+            if task.assignee_id == user_id and task.stage != "done":
+                task.assignee_id, task.stage = None, "todo"
+
     def tasks(self, project_id: UUID) -> Sequence[Task]:
         query = select(Task).where(Task.project_id == project_id)
         return self._session.scalars(query.order_by(Task.week, Task.created_at)).all()
@@ -255,3 +315,31 @@ class WorkspaceRepository(Repository):
 
     def delete(self, item: Task | ProjectLink) -> None:
         self._session.delete(item)
+
+
+class ReviewRepository(Repository):
+    def add(self, review: Review) -> None:
+        self._session.add(review)
+
+    def current(self, project_id: UUID) -> Review | None:
+        """The round that is waiting for a decision."""
+        return self._session.scalar(
+            select(Review).where(Review.project_id == project_id, Review.decided_at.is_(None))
+        )
+
+    def latest(self, project_id: UUID) -> Review | None:
+        query = select(Review).where(Review.project_id == project_id)
+        return self._session.scalar(query.order_by(Review.submitted_at.desc()).limit(1))
+
+    def earlier_feedback(self, project_id: UUID) -> str:
+        """Why it was sent back last time, or an empty string."""
+        query = (
+            select(Review.feedback)
+            .where(Review.project_id == project_id, Review.decided_at.is_not(None))
+            .order_by(Review.decided_at.desc())
+        )
+        return self._session.scalar(query.limit(1)) or ""
+
+    def waiting(self) -> Sequence[Review]:
+        query = select(Review).where(Review.decided_at.is_(None))
+        return self._session.scalars(query.order_by(Review.submitted_at)).all()

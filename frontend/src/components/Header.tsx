@@ -30,13 +30,16 @@ export function Header() {
       <div className={`wrap ${styles.inside}`}>
         <Logo />
         <nav className={styles.nav} aria-label="Main">
-          {me && (
+          {me && !me.is_mentor && (
             <NavLink to="/feed" className={link}>
               Matches
             </NavLink>
           )}
           <NavLink to="/projects" end className={link}>
             {me ? 'Search' : 'Projects'}
+          </NavLink>
+          <NavLink to="/showcase" className={link}>
+            Showcase
           </NavLink>
           {me && (
             <>
@@ -46,17 +49,38 @@ export function Header() {
               <NavLink to="/requests" className={link}>
                 Requests <Count n={me.requests_waiting} of="waiting for your answer" />
               </NavLink>
-              <NavLink to="/notifications" className={link}>
-                Alerts <Count n={me.unread} of="unread" />
-              </NavLink>
+              {me.is_mentor && (
+                <NavLink to="/reviews" className={link}>
+                  Reviews <Count n={me.reviews_waiting} of="waiting for you" />
+                </NavLink>
+              )}
             </>
           )}
         </nav>
         <div className={styles.end}>
           {me ? (
             <>
-              <Link to="/projects/new" className="button">
-                Start a project
+              {me.is_mentor && (
+                <Link to="/projects/new" className={`button ${styles.start}`}>
+                  Start a project
+                </Link>
+              )}
+              <Link
+                to="/notifications"
+                className={styles.bell}
+                aria-label={`Alerts, ${me.unread} unread`}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+                  <path
+                    d="M6 10a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 16 6 10M10 20.5h4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <Count n={me.unread} of="unread" />
               </Link>
               <Link to="/profile" className={styles.me} aria-label="Your profile">
                 <Avatar person={me} />

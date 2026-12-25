@@ -1,0 +1,24 @@
+.chart {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+  height: 96px;
+  padding: 12px;
+  border-radius: var(--radius-s);
+  background: var(--panel-deep);
+}
+
+.chart span {
+  display: flex;
+  align-items: end;
+}
+
+.chart i {
+  width: 100%;
+  border-radius: 3px;
+  background: var(--line);
+}
+
+.chart .some {
+  background: #4ade9a;
+}

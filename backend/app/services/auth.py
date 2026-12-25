@@ -87,6 +87,8 @@ class AuthService:
     def request_reset(self, *, email: str, address: str) -> Email | None:
         """Prepare a reset email, or None when there is no such account.
         The route answers the same way for both, so it can't be used to look people up."""
+        if not self._settings.has_email:
+            raise AppError("Password reset by email isn’t available yet.")
         self._limiter.hit(RESETS_PER_ADDRESS, address)
         self._limiter.hit(RESETS_PER_ACCOUNT, email)
         user = self._uow.users.by_email(email)

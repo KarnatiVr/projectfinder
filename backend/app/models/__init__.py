@@ -4,6 +4,7 @@ from app.models.attempt import Attempt
 from app.models.base import Base
 from app.models.project import (
     CheckIn,
+    Commit,
     CreditConfirmation,
     JoinRequest,
     Membership,
@@ -12,6 +13,9 @@ from app.models.project import (
     ProjectLink,
     ProjectMark,
     ProjectRole,
+    Requirement,
+    Review,
+    SetupStep,
     Task,
 )
 from app.models.token import LoginSession, PasswordReset
@@ -22,6 +26,7 @@ __all__ = [
     "Base",
     "Block",
     "CheckIn",
+    "Commit",
     "CreditConfirmation",
     "JoinRequest",
     "LoginSession",
@@ -34,6 +39,9 @@ __all__ = [
     "ProjectMark",
     "ProjectRole",
     "Report",
+    "Requirement",
+    "Review",
+    "SetupStep",
     "Task",
     "User",
     "UserSkill",

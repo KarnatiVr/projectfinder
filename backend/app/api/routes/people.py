@@ -26,17 +26,29 @@ def read_catalog(settings: SettingsDep) -> dict[str, Any]:
     return {
         "levels": catalog.LEVELS,
         "statuses": catalog.STATUSES,
+        "ranks": catalog.RANKS,
         "roles": catalog.ROLES,
         "topics": catalog.TOPICS,
         "languages": catalog.LANGUAGES,
         "skills": catalog.SKILLS,
         "has_github": settings.has_github,
+        "has_email": settings.has_email,
     }
 
 
 @router.get("/people/{user_id}")
 def read_person(user_id: UUID, viewer: Viewer, profiles: ProfileServiceDep) -> PublicProfile:
     return profiles.public(user_id, viewer)
+
+
+@router.put("/people/{user_id}/mentor", status_code=204)
+def make_mentor(user_id: UUID, user: CurrentUser, profiles: ProfileServiceDep) -> None:
+    profiles.set_mentor(user, user_id, is_mentor=True)
+
+
+@router.delete("/people/{user_id}/mentor", status_code=204)
+def remove_mentor(user_id: UUID, user: CurrentUser, profiles: ProfileServiceDep) -> None:
+    profiles.set_mentor(user, user_id, is_mentor=False)
 
 
 @router.put("/people/{user_id}/block", status_code=204)

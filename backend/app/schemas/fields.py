@@ -38,6 +38,7 @@ Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max
 Level = Annotated[str, _one_of(catalog.LEVELS)]
 Status = Annotated[str, _one_of(catalog.STATUSES)]
 RoleName = Annotated[str, _one_of(catalog.ROLES)]
+Rank = Annotated[str, _one_of(catalog.RANKS)]
 Topic = Annotated[str, _one_of(catalog.TOPICS)]
 Language = Annotated[str, _one_of(catalog.LANGUAGES)]
 Skill = Annotated[str, _one_of(catalog.SKILLS)]

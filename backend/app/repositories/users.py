@@ -36,11 +36,15 @@ class UserRepository(Repository):
                 languages=[],
                 interests=[],
                 github_login="",
+                is_mentor=False,
             )
             .on_conflict_do_nothing(index_elements=[User.email])
             .returning(User)
         )
         return self._session.scalar(statement)
+
+    def mentors(self) -> Sequence[User]:
+        return self._session.scalars(select(User).where(User.is_mentor)).all()
 
 
 class NotificationRepository(Repository):

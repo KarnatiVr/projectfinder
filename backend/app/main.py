@@ -12,11 +12,12 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.middleware import RequestGuard
-from app.api.routes import auth, health, me, people, projects, teams
+from app.api.routes import auth, health, me, people, projects, reviews, teams
 from app.core.config import Settings, get_settings
 from app.core.database import Database
 from app.core.errors import AppError
 from app.core.security import PasswordHasher
+from app.services.checks import Checks, HttpChecks
 from app.services.clock import Clock
 from app.services.email import EmailSender, build_email_sender
 from app.services.github import GitHubClient, HttpGitHubClient
@@ -38,6 +39,10 @@ FIELD_MESSAGES = {
     "languages": "Pick at least one language.",
     "interests": "Pick at least one interest.",
     "skills": "Pick at least one skill.",
+    "requirements": "Write at least 3 requirements, up to 300 characters each.",
+    "commit": "Paste the commit ID.",
+    "feedback": "Write feedback for the team, up to 2,000 characters.",
+    "rank": "Choose a rank.",
     "roles": "Add at least one role you need.",
     "weeks": "Choose between 1 and 26 weeks.",
     "hours_per_week": "Choose between 1 and 40 hours a week.",
@@ -52,6 +57,7 @@ def create_app(
     clock: Clock | None = None,
     email_sender: EmailSender | None = None,
     github: GitHubClient | None = None,
+    checks: Checks | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     database = Database(settings.database_url.get_secret_value())
@@ -75,11 +81,13 @@ def create_app(
     app.state.email_sender = email_sender or build_email_sender(settings)
     app.state.github = github or (HttpGitHubClient(settings) if settings.has_github else None)
 
+    app.state.checks = checks or HttpChecks(settings)
+
     app.add_middleware(BaseHTTPMiddleware, dispatch=RequestGuard(settings.app_url))
     _add_error_handlers(app)
 
     api = APIRouter(prefix="/api")
-    for route in (health, auth, me, people, projects, teams):
+    for route in (health, auth, me, people, projects, teams, reviews):
         api.include_router(route.router)
     app.include_router(api)
 

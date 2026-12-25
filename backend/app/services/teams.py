@@ -2,8 +2,9 @@ from uuid import UUID
 
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.domain.checkins import TRIAL, WEEK, current_week, is_on_trial, is_quiet
+from app.domain.setup import STEPS, commit_id, repo_name
 from app.models import CheckIn, Membership, Message, Project, ProjectLink, Task, User
-from app.models.project import CLOSED, FINISHED, OPEN
+from app.models.project import CLOSED, FINISHED, OPEN, REVIEW
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.project import (
     CheckInCreate,
@@ -13,14 +14,23 @@ from app.schemas.project import (
     MemberResponse,
     MessageCreate,
     MessageResponse,
-    TaskCreate,
-    TaskResponse,
-    TaskUpdate,
+    ReviewResponse,
+    TaskFinish,
+    TaskInput,
+    TaskSendBack,
     TeamCard,
     Workspace,
 )
+from app.services.activity import ActivityService
+from app.services.checks import Checks
 from app.services.clock import Clock
-from app.services.presenter import Presenter, person
+from app.services.presenter import (
+    Presenter,
+    person,
+    requirement_responses,
+    step_responses,
+    task_response,
+)
 
 MAX_TASKS, MAX_LINKS = 200, 20
 
@@ -28,9 +38,11 @@ MAX_TASKS, MAX_LINKS = 200, 20
 class TeamService:
     """Everything inside a team space. Only members get past `_team`."""
 
-    def __init__(self, uow: UnitOfWork, clock: Clock) -> None:
+    def __init__(self, uow: UnitOfWork, checks: Checks, clock: Clock) -> None:
         self._uow = uow
+        self._checks = checks
         self._clock = clock
+        self._activity = ActivityService(uow, checks, clock)
 
     # Reading
 
@@ -52,7 +64,7 @@ class TeamService:
         return cards
 
     def workspace(self, user: User, project_id: UUID) -> Workspace:
-        project, me = self._team(user, project_id, status=(OPEN, FINISHED))
+        project, me = self.require_team(user, project_id, status=(OPEN, REVIEW, FINISHED))
         now = self._clock.now()
         shared = set(range(7)).intersection(*(m.user.days for m in project.members))
         return Workspace(
@@ -61,8 +73,13 @@ class TeamService:
             week=min(project.weeks, (now - project.created_at) // WEEK + 1),
             shared_days=sorted(shared),
             can_leave_freely=self._can_leave_freely(project, me),
+            requirements=requirement_responses(project),
+            setup=step_responses(project),
+            activity=self._activity.summary(project),
+            submit_problem=self.submit_problem(project) if project.status == OPEN else "",
+            review=self._review(project),
             members=[self._member(project, member, user) for member in project.members],
-            tasks=[TaskResponse.model_validate(t) for t in self._uow.workspace.tasks(project.id)],
+            tasks=[task_response(project, t) for t in self._uow.workspace.tasks(project.id)],
             messages=[
                 MessageResponse(
                     id=m.id, person=person(m.user), text=m.text, created_at=m.created_at
@@ -71,6 +88,38 @@ class TeamService:
             ],
             links=[LinkResponse.model_validate(x) for x in self._uow.workspace.links(project.id)],
         )
+
+    def _review(self, project: Project) -> ReviewResponse | None:
+        review = self._uow.reviews.latest(project.id)
+        if review is None:
+            return None
+        return ReviewResponse(
+            id=review.id,
+            reviewer=person(review.reviewer) if review.reviewer else None,
+            submitted_at=review.submitted_at,
+            decided_at=review.decided_at,
+            is_approved=review.is_approved,
+            feedback=review.feedback,
+        )
+
+    def submit_problem(self, project: Project) -> str:
+        """What is left before the project can be handed in, or an empty string."""
+        if not project.builders:
+            return "Nobody has joined the team yet."
+        done = {step.key for step in project.steps}
+        if left := [step.name for step in STEPS if step.key not in done]:
+            return f"Finish the setup first: {left[0]}."
+        tasks = self._uow.workspace.tasks(project.id)
+        if not tasks:
+            return "There are no tasks yet. The mentor adds them."
+        if left_tasks := sum(task.stage != "done" for task in tasks):
+            return f"{left_tasks} of {len(tasks)} tasks aren’t finished."
+        return ""
+
+    def refresh_activity(self, user: User, project_id: UUID) -> None:
+        project, _ = self.require_team(user, project_id, status=(OPEN, REVIEW, FINISHED))
+        if project.status == OPEN:
+            self._activity.refresh(project)
 
     def _member(self, project: Project, member: Membership, viewer: User) -> MemberResponse:
         is_owner = member.user_id == project.owner_id
@@ -104,7 +153,7 @@ class TeamService:
     # Working
 
     def check_in(self, user: User, project_id: UUID, report: CheckInCreate) -> None:
-        _, me = self._team(user, project_id)
+        _, me = self.require_team(user, project_id)
         now = self._clock.now()
         week = current_week(me.joined_at, now)
         if week in self._weeks_done(me):
@@ -113,48 +162,133 @@ class TeamService:
         self._uow.flush(otherwise="You already sent this week’s update.")
         self._uow.commit()
 
-    def add_task(self, user: User, project_id: UUID, wanted: TaskCreate) -> None:
-        project, _ = self._team(user, project_id)
+    # Tasks: the mentor writes them, the team picks them up and finishes them with a commit.
+
+    def add_task(self, mentor: User, project_id: UUID, wanted: TaskInput) -> None:
+        project = self._mentored(mentor, project_id)
         if len(self._uow.workspace.tasks(project.id)) >= MAX_TASKS:
             raise AppError("That’s a lot of tasks. Remove some before you add more.")
-        if wanted.week > project.weeks:
-            raise AppError(f"This project has {project.weeks} weeks.")
-        if wanted.assignee_id and not project.membership_of(wanted.assignee_id):
-            raise AppError("That person isn’t on the team.")
+        self._require_fits(project, wanted)
         self._uow.workspace.add(
-            Task(
-                project_id=project.id,
-                title=wanted.title,
-                week=wanted.week,
-                stage="todo",
-                assignee_id=wanted.assignee_id,
-                created_at=self._clock.now(),
-            )
+            Task(project_id=project.id, created_at=self._clock.now(), **wanted.model_dump())
         )
+        self._tell_assignee(project, wanted)
         self._uow.commit()
 
-    def change_task(self, user: User, project_id: UUID, task_id: UUID, changes: TaskUpdate) -> None:
-        project, _ = self._team(user, project_id)
+    def change_task(self, mentor: User, project_id: UUID, task_id: UUID, wanted: TaskInput) -> None:
+        project = self._mentored(mentor, project_id)
         task = self._task(project, task_id)
-        if changes.stage:
-            task.stage = changes.stage
-        if changes.week:
-            task.week = min(changes.week, project.weeks)
+        if task.stage == "done":
+            raise ConflictError("That task is finished. Send it back before you change it.")
+        self._require_fits(project, wanted)
+        if task.assignee_id != wanted.assignee_id:
+            task.stage = "todo"
+            self._tell_assignee(project, wanted)
+        for name, value in wanted.model_dump().items():
+            setattr(task, name, value)
         self._uow.commit()
 
-    def remove_task(self, user: User, project_id: UUID, task_id: UUID) -> None:
-        project, _ = self._team(user, project_id)
+    def remove_task(self, mentor: User, project_id: UUID, task_id: UUID) -> None:
+        project = self._mentored(mentor, project_id)
         self._uow.workspace.delete(self._task(project, task_id))
         self._uow.commit()
+
+    def pick_up_task(self, user: User, project_id: UUID, task_id: UUID) -> None:
+        project = self._building(user, project_id)
+        task = self._task(project, task_id)
+        if task.stage == "done" or task.assignee_id not in (None, user.id):
+            raise ConflictError("A teammate already has that task.")
+        task.assignee_id, task.stage = user.id, "doing"
+        self._uow.commit()
+
+    def put_back_task(self, user: User, project_id: UUID, task_id: UUID) -> None:
+        project = self._building(user, project_id)
+        task = self._my_task(project, task_id, user)
+        task.assignee_id, task.stage = None, "todo"
+        self._uow.commit()
+
+    def finish_task(self, user: User, project_id: UUID, task_id: UUID, wanted: TaskFinish) -> None:
+        project = self._building(user, project_id)
+        task = self._my_task(project, task_id, user)
+        name = repo_name(project.repo_url)
+        if not name:
+            raise AppError("Connect the team’s GitHub repository in the setup first.")
+        sha = commit_id(wanted.commit, name)
+        if not sha:
+            raise AppError("Paste a commit ID, or a link to a commit in your team’s repository.")
+        repo = self._checks.repo(name)
+        commit = self._checks.commit(repo, sha) if repo else None
+        if commit is None:
+            raise AppError(
+                "That commit isn’t on your main branch. Push it and merge your pull request first."
+            )
+        for other in self._uow.workspace.tasks(project.id):
+            if other.commit_sha == commit.sha:
+                raise ConflictError(f"That commit already finishes “{other.title}”.")
+        task.commit_sha, task.commit_author = commit.sha, commit.author
+        task.stage, task.sent_back = "done", ""
+        self._uow.commit()
+
+    def send_back_task(
+        self, mentor: User, project_id: UUID, task_id: UUID, wanted: TaskSendBack
+    ) -> None:
+        project = self._mentored(mentor, project_id)
+        task = self._task(project, task_id)
+        if task.stage != "done":
+            raise ConflictError("That task isn’t finished yet.")
+        still_here = task.assignee_id and project.membership_of(task.assignee_id)
+        task.stage = "doing" if still_here else "todo"
+        task.commit_sha = task.commit_author = ""
+        task.sent_back = wanted.note
+        if still_here and task.assignee_id:
+            news = f"{mentor.name} sent back “{task.title}” on {project.title}."
+            self._tell(task.assignee_id, news[:300], project)
+        else:
+            task.assignee_id = None
+        self._uow.commit()
+
+    @staticmethod
+    def _require_fits(project: Project, wanted: TaskInput) -> None:
+        if wanted.week > project.weeks:
+            raise AppError(f"This project has {project.weeks} weeks.")
+        if wanted.assignee_id and all(m.user_id != wanted.assignee_id for m in project.builders):
+            raise AppError("That person isn’t building on this team.")
+
+    def _tell_assignee(self, project: Project, wanted: TaskInput) -> None:
+        if wanted.assignee_id:
+            news = f"You have a new task on {project.title}: {wanted.title}"
+            self._tell(wanted.assignee_id, news[:300], project)
+
+    def _mentored(self, mentor: User, project_id: UUID) -> Project:
+        project, _ = self.require_team(mentor, project_id)
+        if project.owner_id != mentor.id:
+            raise ForbiddenError("Only the mentor writes the tasks.")
+        return project
+
+    def _building(self, user: User, project_id: UUID) -> Project:
+        """The project, locked so two people can't pick up the same task."""
+        self.require_team(user, project_id)
+        project = self._uow.projects.get(project_id, for_update=True)
+        if project is None or project.status != OPEN:
+            raise ConflictError("This project just changed. Load the page again.")
+        if project.owner_id == user.id:
+            raise ForbiddenError("Tasks are for the team. You’re the mentor.")
+        return project
+
+    def _my_task(self, project: Project, task_id: UUID, user: User) -> Task:
+        task = self._task(project, task_id)
+        if task.assignee_id != user.id or task.stage != "doing":
+            raise ConflictError("Pick up the task first.")
+        return task
 
     def _task(self, project: Project, task_id: UUID) -> Task:
         task = self._uow.workspace.task(project.id, task_id)
         if task is None:
-            raise NotFoundError("Somebody already removed that task.")
+            raise NotFoundError("That task was removed.")
         return task
 
     def send_message(self, user: User, project_id: UUID, message: MessageCreate) -> None:
-        project, _ = self._team(user, project_id, status=(OPEN, FINISHED))
+        project, _ = self.require_team(user, project_id, status=(OPEN, REVIEW, FINISHED))
         self._uow.workspace.add(
             Message(
                 project_id=project.id,
@@ -166,7 +300,7 @@ class TeamService:
         self._uow.commit()
 
     def add_link(self, user: User, project_id: UUID, link: LinkCreate) -> None:
-        project, _ = self._team(user, project_id)
+        project, _ = self.require_team(user, project_id)
         if len(self._uow.workspace.links(project.id)) >= MAX_LINKS:
             raise AppError("Remove a link before you add another.")
         self._uow.workspace.add(
@@ -181,7 +315,7 @@ class TeamService:
         self._uow.commit()
 
     def remove_link(self, user: User, project_id: UUID, link_id: UUID) -> None:
-        project, _ = self._team(user, project_id)
+        project, _ = self.require_team(user, project_id)
         link = self._uow.workspace.link(project.id, link_id)
         if link is None:
             raise NotFoundError("Somebody already removed that link.")
@@ -198,18 +332,19 @@ class TeamService:
         )
 
     def leave(self, user: User, project_id: UUID) -> None:
-        project, me = self._team(user, project_id)
+        project, me = self.require_team(user, project_id)
         if project.owner_id == user.id:
             raise AppError("You started this project, so close it instead of leaving.")
         now = self._clock.now()
         me.left_midway = not self._can_leave_freely(project, me)
         me.left_at = now
+        self._uow.workspace.drop_tasks_of(project.id, user.id)
         self._tell(project.owner_id, f"{user.name} left {project.title}.", project)
         self._uow.commit()
 
     def reopen_role(self, owner: User, project_id: UUID, membership_id: UUID) -> None:
         """Take somebody off the team: during their trial, or once they have gone quiet."""
-        project, _ = self._team(owner, project_id)
+        project, _ = self.require_team(owner, project_id)
         if project.owner_id != owner.id:
             raise ForbiddenError("Only the person who started the project can do that.")
         member = next((m for m in project.members if m.id == membership_id), None)
@@ -222,6 +357,7 @@ class TeamService:
                 "After the trial, a role can reopen only when someone misses two weekly updates."
             )
         member.left_at = now
+        self._uow.workspace.drop_tasks_of(project.id, member.user_id)
         member.left_midway = not on_trial
         reason = (
             "The team ended your trial"
@@ -236,14 +372,16 @@ class TeamService:
     # Finishing
 
     def write_credit(self, user: User, project_id: UUID, credit: str) -> None:
-        _, me = self._team(user, project_id, status=(FINISHED,))
+        project, me = self.require_team(user, project_id, status=(FINISHED,))
+        if project.owner_id == user.id:
+            raise ForbiddenError("This part is for the people who built it.")
         if credit != me.credit:
             me.credit = credit
             me.confirmations.clear()  # teammates confirmed the old words, not these
         self._uow.commit()
 
     def confirm_credit(self, user: User, project_id: UUID, membership_id: UUID) -> None:
-        project, me = self._team(user, project_id, status=(FINISHED,))
+        project, me = self.require_team(user, project_id, status=(FINISHED,))
         member = next((m for m in project.members if m.id == membership_id), None)
         if member is None or member.id == me.id:
             raise AppError("Only a teammate can confirm that.")
@@ -265,7 +403,7 @@ class TeamService:
             user_id=user_id, text=text, path=f"/team/{project.id}", now=self._clock.now()
         )
 
-    def _team(
+    def require_team(
         self, user: User, project_id: UUID, status: tuple[str, ...] = (OPEN,)
     ) -> tuple[Project, Membership]:
         project = self._uow.projects.get(project_id)
@@ -275,8 +413,10 @@ class TeamService:
             raise NotFoundError("You’re not on that team.")
         if project.status not in status:
             raise ConflictError(
-                "This project is finished."
-                if project.status == FINISHED
-                else "This project isn’t finished yet."
+                {
+                    OPEN: "This project isn’t finished yet.",
+                    REVIEW: "The project is being reviewed, so nothing can change right now.",
+                    FINISHED: "This project is finished.",
+                }[project.status]
             )
         return project, me

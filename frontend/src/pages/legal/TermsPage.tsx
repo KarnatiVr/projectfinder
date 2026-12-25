@@ -22,8 +22,8 @@ export function TermsPage() {
       <section className="stack">
         <h2>Your work stays yours</h2>
         <p>
-          Karma Sphere doesn’t own anything you build. Agree with your team early on who owns the
-          code and who can use it.
+          Karma Sphere doesn’t own anything you build. Team repositories are public, so anyone can
+          read the code. Agree with your team early on who owns the code and who can use it.
         </p>
       </section>
       <section className="stack">

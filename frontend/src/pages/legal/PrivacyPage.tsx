@@ -24,10 +24,18 @@ export function PrivacyPage() {
       </section>
       <section className="stack">
         <h2>What your team can see</h2>
-        <p>Tasks, messages, links and weekly updates stay inside the team space.</p>
+        <p>
+          Messages, links and weekly updates stay inside the team space. When a team hands in its
+          project, the mentor who reviews it also sees the tasks and who finished them.
+        </p>
       </section>
       <section className="stack">
         <h2>GitHub</h2>
+        <p>
+          Once a day we read the public commits in your team’s repository: who made them, when, and
+          their first line. Your team and its mentor see how many there were. We also check that the
+          pipeline, the SonarQube scan and the live site work.
+        </p>
         <p>
           If you connect GitHub, we read your name, confirmed email and the list of your public
           repositories, once. We don’t keep access to your account.

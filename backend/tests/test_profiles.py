@@ -2,8 +2,10 @@ from urllib.parse import parse_qs, urlparse
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
-from tests.conftest import PROFILE, PROJECT, RIGHT_ANSWERS, Make
+from app.core.config import Settings
+from tests.conftest import PROFILE, PROJECT, RIGHT_ANSWERS, Make, set_mentor
 
 
 def github(client: TestClient, code: str) -> str:
@@ -61,6 +63,7 @@ def test_joining_needs_proof(make: Make) -> None:
 
 def test_starting_a_project_needs_the_accountability_check(make: Make) -> None:
     ravi = make("Ravi")
+    set_mentor(ravi.app, ravi.id)
     ravi.post("/projects", PROJECT, expect=403)
     assert all("answer" not in question for question in ravi.get("/me/accountability-check"))
     answers = {**RIGHT_ANSWERS, "busy": 0}
@@ -120,3 +123,35 @@ def test_github_answers_must_match_who_asked(client: TestClient) -> None:
 def test_health_and_catalog(client: TestClient) -> None:
     assert client.get("/api/health").json() == {"status": "ok"}
     assert "React" in client.get("/api/catalog").json()["skills"]
+
+
+def test_admins_choose_mentors_and_github_vouches_for_admins(
+    app: FastAPI, settings: Settings, make: Make
+) -> None:
+    settings.admin_github_logins = "someone, Asha-Codes"
+    try:
+        ravi, asha = make("Ravi"), make("Asha")
+        # The right email or name isn't enough. Only the connected GitHub account counts.
+        asha.put(f"/people/{ravi.id}/mentor", expect=403)
+        assert github(asha.http, "asha") == "/profile"
+        assert asha.get("/me")["is_admin"]
+        asha.put(f"/people/{ravi.id}/mentor", expect=204)
+        assert ravi.get("/me")["is_mentor"]
+        assert "mentor now" in ravi.get("/me/notifications")[0]["text"]
+        ravi.put(f"/people/{ravi.id}/mentor", expect=403)
+        asha.delete(f"/people/{ravi.id}/mentor")
+        assert not ravi.get(f"/people/{ravi.id}")["is_mentor"]
+    finally:
+        settings.admin_github_logins = ""
+
+
+def test_joining_needs_github_once_it_is_set_up(settings: Settings, make: Make) -> None:
+    project = make("Ravi").starts()
+    meera = make("Meera")
+    settings.github_client_id, settings.github_client_secret = "id", SecretStr("secret")
+    try:
+        assert "Connect GitHub" in meera.asks(project, expect=403)["error"]
+        github(meera.http, "asha")
+        meera.asks(project)
+    finally:
+        settings.github_client_id, settings.github_client_secret = "", SecretStr("")

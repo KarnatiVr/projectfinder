@@ -1,0 +1,15 @@
+# Render reads this file: New, Blueprint, pick the repository.
+services:
+  - type: web
+    name: karma-sphere
+    runtime: docker
+    plan: free
+    region: virginia # next to the Neon database in us-east-1
+    healthCheckPath: /api/health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: JOBS_TOKEN
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false # Render asks for it. Never write it here.

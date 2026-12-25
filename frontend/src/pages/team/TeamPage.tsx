@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '@/api/client';
 import type { Workspace } from '@/api/types';
 import { useAuth } from '@/auth/AuthContext';
@@ -7,13 +7,17 @@ import { ConfirmButton } from '@/components/ConfirmButton';
 import { PageTitle } from '@/components/PageTitle';
 import { Loading, Problem } from '@/components/Status';
 import { useLoad } from '@/hooks/useLoad';
-import { dayNames } from '@/lib/format';
+import { Requirements } from '@/components/Requirements';
+import { ActivityBox } from './ActivityBox';
 import { CheckInBox } from './CheckInBox';
 import { Credits } from './Credits';
 import { Links } from './Links';
 import { Members } from './Members';
 import { Messages } from './Messages';
+import { NextStep } from './NextStep';
+import { Setup } from './Setup';
 import { Tasks } from './Tasks';
+import styles from './Team.module.css';
 
 const REFRESH_EVERY = 30_000;
 
@@ -25,6 +29,7 @@ export interface TeamProps {
 
 export function TeamPage() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const { data: space, error, setData, reload } = useLoad<Workspace>(`/teams/${id}`);
 
   // Teammates' changes show up without a refresh button, but not from a hidden tab.
@@ -41,6 +46,15 @@ export function TeamPage() {
   const { project } = space;
   const team = { space, update: setData };
   const isOpen = project.status === 'open';
+  const setUp = space.setup.filter((step) => step.is_done).length;
+  const tabs = [
+    { key: 'tasks', label: 'Tasks' },
+    { key: 'setup', label: `Setup ${setUp}/${space.setup.length}` },
+    { key: 'goal', label: 'What to build' },
+    { key: 'team', label: 'Team' },
+    { key: 'messages', label: 'Messages' },
+  ];
+  const tab = tabs.find(({ key }) => key === params.get('tab'))?.key ?? 'tasks';
 
   return (
     <main className="wrap page stack loose">
@@ -48,28 +62,54 @@ export function TeamPage() {
       <div className="stack tight">
         <h1>{project.title}</h1>
         <p className="soft">
-          {isOpen ? `Week ${space.week} of ${project.weeks}. ` : 'Finished. '}
-          {isOpen && space.members.length > 1
-            ? space.shared_days.length
-              ? `Everyone is free ${dayNames(space.shared_days)}. `
-              : 'No day suits everyone, so agree on one in the messages. '
-            : ''}
+          {isOpen && `Week ${space.week} of ${project.weeks}. `}
+          {project.status === 'finished' && 'Finished. '}
+          {space.is_owner ? 'You’re the mentor. ' : `Mentor: ${project.owner.name}. `}
           <Link to={`/projects/${project.id}`}>Project page</Link>
         </p>
       </div>
-      {isOpen ? <CheckInBox {...team} /> : <Credits {...team} />}
-      <div className="columns">
-        <div className="stack loose">
-          <Tasks {...team} />
-          <Messages {...team} />
+      {project.status === 'finished' ? <Credits {...team} /> : <NextStep {...team} />}
+      {isOpen && <CheckInBox {...team} />}
+      <nav className={styles.tabs} aria-label="Team space">
+        {tabs.map(({ key, label }) => (
+          <Link
+            key={key}
+            to={`?tab=${key}`}
+            replace
+            preventScrollReset
+            aria-current={key === tab ? 'page' : undefined}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      {tab === 'tasks' && <Tasks {...team} />}
+      {tab === 'setup' && <Setup {...team} />}
+      {tab === 'goal' && <Goal space={space} />}
+      {tab === 'messages' && <Messages {...team} />}
+      {tab === 'team' && (
+        <div className="columns">
+          <Members {...team} />
+          <div className="stack loose">
+            <ActivityBox {...team} />
+            <Links {...team} />
+            {isOpen && <Endings {...team} />}
+          </div>
         </div>
-        <div className="stack loose">
-          {isOpen && <Members {...team} />}
-          <Links {...team} />
-          {isOpen && <Endings {...team} />}
-        </div>
-      </div>
+      )}
     </main>
+  );
+}
+
+function Goal({ space }: { space: Workspace }) {
+  return (
+    <section className="stack">
+      <h2>What to build</h2>
+      <p className="keep-lines lead">{space.project.summary}</p>
+      <h3>It’s finished when</h3>
+      <Requirements items={space.requirements} />
+      <p className="soft">The reviewer tests each of these before the project is approved.</p>
+    </section>
   );
 }
 
@@ -99,37 +139,21 @@ function Endings({ space }: TeamProps) {
     );
   }
   return (
-    <div className="stack">
+    <div>
       <ConfirmButton
-        className="button"
-        label="Finish project"
-        title="Finish the project?"
+        label="Close without finishing"
+        title="Close the project?"
         action={async () => {
-          await api.post(`/projects/${project.id}/finish`);
-          window.location.reload();
+          await api.post(`/projects/${project.id}/close`);
+          await refresh();
+          await navigate('/teams', { replace: true });
         }}
       >
         <p>
-          Do this when the first version works. Tasks and weekly updates close, and everyone writes
-          what they did so the others can confirm it.
+          The team space disappears for everyone and can’t be opened again. Nobody gets a mark on
+          their profile.
         </p>
       </ConfirmButton>
-      <div>
-        <ConfirmButton
-          label="Close without finishing"
-          title="Close the project?"
-          action={async () => {
-            await api.post(`/projects/${project.id}/close`);
-            await refresh();
-            await navigate('/teams', { replace: true });
-          }}
-        >
-          <p>
-            The team space disappears for everyone and can’t be opened again. Nobody gets a mark on
-            their profile.
-          </p>
-        </ConfirmButton>
-      </div>
     </div>
   );
 }

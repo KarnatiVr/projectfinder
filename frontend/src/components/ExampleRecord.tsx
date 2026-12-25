@@ -19,7 +19,7 @@ export function ExampleRecord() {
           <dd>Built the route search and the offline timetable in React.</dd>
         </div>
       </dl>
-      <p className={styles.confirmed}>✓ Confirmed by 3 teammates</p>
+      <p className={styles.confirmed}>✓ Rank: Solid. Confirmed by 3 teammates</p>
     </figure>
   );
 }

@@ -1,0 +1,24 @@
+.list {
+  counter-reset: item;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  background: var(--panel);
+}
+
+.list li {
+  counter-increment: item;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  padding: 14px 20px;
+  overflow-wrap: anywhere;
+}
+
+.list li + li {
+  border-top: 1px solid var(--line);
+}
+
+.list li::before {
+  content: counter(item);
+  color: var(--violet-light);
+  font-family: var(--mono);
+}

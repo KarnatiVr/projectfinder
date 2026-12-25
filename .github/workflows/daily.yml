@@ -1,0 +1,23 @@
+# Once a day: read every team's commits, and tell mentors about teams that went quiet.
+# Needs two repository secrets: APP_URL (https://…, no slash at the end) and JOBS_TOKEN.
+name: Daily check
+on:
+  schedule:
+    - cron: '30 2 * * *' # 8:00 in India
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      JOBS_TOKEN: ${{ secrets.JOBS_TOKEN }}
+    steps:
+      # The free server may be asleep, so give it time to wake up.
+      - run: curl --fail --silent --show-error --retry 5 --retry-all-errors --max-time 90 "$APP_URL/api/health"
+      - run: >-
+          curl --fail --silent --show-error --max-time 300 -X POST
+          -H "Authorization: Bearer $JOBS_TOKEN" "$APP_URL/api/jobs/daily"

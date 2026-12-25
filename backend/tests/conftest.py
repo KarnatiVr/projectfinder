@@ -20,9 +20,11 @@ from sqlalchemy import text
 
 from app.core.config import Settings
 from app.core.database import Database
+from app.core.errors import AppError
 from app.domain.accountability import QUESTIONS
 from app.main import create_app
 from app.models import Base
+from app.services.checks import CommitInfo, RepoInfo, Scan
 from app.services.clock import Clock
 from app.services.github import GitHubAccount, GitHubRepository
 
@@ -76,6 +78,46 @@ class FakeGitHub:
         return self.accounts[code]
 
 
+class FakeChecks:
+    """GitHub, SonarQube and the live site, all under our control."""
+
+    def __init__(self, clock: "FakeClock") -> None:
+        self._clock = clock
+        self.repos = {"team/map", "team/other"}
+        self.merged: dict[str, CommitInfo] = {}
+        self.pipeline_result = "success"
+        self.scan_result: Scan | None = Scan(1200, "OK", 1, 0, 4, 62.5)
+        self.site_opens = True
+        self.is_down = False
+
+    def push(self, sha: str, author: str = "", days_ago: int = 0) -> str:
+        sha = sha.ljust(40, "0")
+        at = self._clock.now() - timedelta(days=days_ago)
+        self.merged[sha] = CommitInfo(sha, author, "Work", at)
+        return sha
+
+    def repo(self, name: str) -> RepoInfo | None:
+        found = next((repo for repo in self.repos if repo.lower() == name.lower()), None)
+        return RepoInfo(found, "main") if found else None
+
+    def commit(self, repo: RepoInfo, sha: str) -> CommitInfo | None:
+        return next((c for s, c in self.merged.items() if s.startswith(sha)), None)
+
+    def commits(self, name: str, since: datetime) -> list[CommitInfo]:
+        if self.is_down:
+            raise AppError("GitHub isn’t answering right now.")
+        return [commit for commit in self.merged.values() if commit.at >= since]
+
+    def pipeline(self, repo: RepoInfo) -> str:
+        return self.pipeline_result
+
+    def scan(self, key: str) -> Scan | None:
+        return self.scan_result
+
+    def opens(self, address: str) -> bool:
+        return self.site_opens
+
+
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     url = os.environ.get("TEST_DATABASE_URL")
@@ -106,13 +148,20 @@ def outbox() -> Outbox:
 
 
 @pytest.fixture
-def app(settings: Settings, clock: FakeClock, outbox: Outbox) -> Iterator[FastAPI]:
+def checks(clock: FakeClock) -> FakeChecks:
+    return FakeChecks(clock)
+
+
+@pytest.fixture
+def app(
+    settings: Settings, clock: FakeClock, outbox: Outbox, checks: FakeChecks
+) -> Iterator[FastAPI]:
     database = Database(settings.database_url.get_secret_value())
     tables = ", ".join(Base.metadata.tables)
     with database.engine.begin() as connection:
         connection.execute(text(f"TRUNCATE {tables} CASCADE"))
     database.close()
-    app = create_app(settings, clock=clock, email_sender=outbox, github=FakeGitHub())
+    app = create_app(settings, clock=clock, email_sender=outbox, github=FakeGitHub(), checks=checks)
     with TestClient(app):
         yield app
 
@@ -149,7 +198,7 @@ PROJECT: dict[str, Any] = {
     "hours_per_week": 6,
     "days": [1, 3, 5],
     "languages": ["Telugu", "English"],
-    "my_role": {"name": "Backend", "skills": ["Python"]},
+    "requirements": ["Shows stalls on a map", "Search by dish", "Works on a phone"],
     "roles": [{"name": "Frontend", "skills": ["React"]}],
 }
 RIGHT_ANSWERS = {question.id: question.answer for question in QUESTIONS}
@@ -162,10 +211,18 @@ def newcomer(client: TestClient) -> TestClient:
     return client
 
 
+def set_mentor(app: FastAPI, user_id: str) -> None:
+    with app.state.database.engine.begin() as connection:
+        connection.execute(
+            text("UPDATE users SET is_mentor = true WHERE id = :id"), {"id": user_id}
+        )
+
+
 class Someone:
     """A person with a finished profile, who can use the app through their own browser."""
 
     def __init__(self, app: FastAPI, name: str, **profile: Any) -> None:
+        self.app = app
         self.http = TestClient(app)
         email = f"{name.lower()}@example.com"
         self.post("/auth/signup", {"name": name, **ACCOUNT, "email": email}, expect=201)
@@ -192,7 +249,12 @@ class Someone:
         assert response.status_code == expect, response.text
         return response.json() if response.content else None
 
+    def heard(self, words: str) -> bool:
+        return any(words in alert["text"] for alert in self.get("/me/notifications"))
+
     def starts(self, **changes: Any) -> dict[str, Any]:
+        """Become a mentor, and start a project."""
+        set_mentor(self.app, self.id)
         self.post("/me/accountability-check", {"answers": RIGHT_ANSWERS}, expect=200)
         project: dict[str, Any] = self.post("/projects", {**PROJECT, **changes}, expect=201)
         return project

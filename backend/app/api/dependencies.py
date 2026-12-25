@@ -10,7 +10,9 @@ from app.core.errors import NotAuthenticatedError, NotFoundError
 from app.core.security import PasswordHasher
 from app.models import User
 from app.repositories.unit_of_work import UnitOfWork
+from app.services.activity import ActivityService
 from app.services.auth import AuthService
+from app.services.checks import Checks
 from app.services.clock import Clock
 from app.services.email import EmailSender
 from app.services.github import GitHubClient, GitHubService
@@ -18,7 +20,9 @@ from app.services.profile import ProfileService
 from app.services.projects import ProjectService
 from app.services.rate_limiter import RateLimiter
 from app.services.requests import RequestService
+from app.services.reviews import ReviewService
 from app.services.safety import SafetyService
+from app.services.setup import SetupService
 from app.services.teams import TeamService
 
 SESSION_COOKIE = "session"
@@ -44,6 +48,11 @@ def get_email_sender(request: Request) -> EmailSender:
     return sender
 
 
+def get_checks(request: Request) -> Checks:
+    checks: Checks = request.app.state.checks
+    return checks
+
+
 def get_unit_of_work(request: Request) -> Iterator[UnitOfWork]:
     with UnitOfWork(request.app.state.database.session()) as uow:
         yield uow
@@ -58,6 +67,7 @@ SettingsDep = Annotated[Settings, Depends(get_app_settings)]
 ClockDep = Annotated[Clock, Depends(get_clock)]
 UnitOfWorkDep = Annotated[UnitOfWork, Depends(get_unit_of_work)]
 EmailSenderDep = Annotated[EmailSender, Depends(get_email_sender)]
+ChecksDep = Annotated[Checks, Depends(get_checks)]
 ClientAddress = Annotated[str, Depends(get_client_address)]
 SessionToken = Annotated[str | None, Cookie(alias=SESSION_COOKIE)]
 
@@ -86,20 +96,45 @@ def get_github_service(request: Request, uow: UnitOfWorkDep) -> GitHubService:
     return GitHubService(uow, client)
 
 
-def get_profile_service(uow: UnitOfWorkDep, clock: ClockDep) -> ProfileService:
-    return ProfileService(uow, clock)
+def get_profile_service(
+    uow: UnitOfWorkDep, settings: SettingsDep, clock: ClockDep
+) -> ProfileService:
+    return ProfileService(uow, settings, clock)
 
 
-def get_project_service(uow: UnitOfWorkDep, clock: ClockDep) -> ProjectService:
-    return ProjectService(uow, clock)
+def get_project_service(
+    uow: UnitOfWorkDep, settings: SettingsDep, clock: ClockDep
+) -> ProjectService:
+    return ProjectService(uow, settings, clock)
 
 
-def get_request_service(uow: UnitOfWorkDep, clock: ClockDep) -> RequestService:
-    return RequestService(uow, clock)
+def get_request_service(
+    uow: UnitOfWorkDep, settings: SettingsDep, clock: ClockDep
+) -> RequestService:
+    return RequestService(uow, settings, clock)
 
 
-def get_team_service(uow: UnitOfWorkDep, clock: ClockDep) -> TeamService:
-    return TeamService(uow, clock)
+def get_team_service(uow: UnitOfWorkDep, checks: ChecksDep, clock: ClockDep) -> TeamService:
+    return TeamService(uow, checks, clock)
+
+
+TeamServiceDep = Annotated[TeamService, Depends(get_team_service)]
+
+
+def get_setup_service(
+    uow: UnitOfWorkDep, teams: TeamServiceDep, checks: ChecksDep, clock: ClockDep
+) -> SetupService:
+    return SetupService(uow, teams, checks, clock)
+
+
+def get_review_service(
+    uow: UnitOfWorkDep, teams: TeamServiceDep, checks: ChecksDep, clock: ClockDep
+) -> ReviewService:
+    return ReviewService(uow, teams, checks, clock)
+
+
+def get_activity_service(uow: UnitOfWorkDep, checks: ChecksDep, clock: ClockDep) -> ActivityService:
+    return ActivityService(uow, checks, clock)
 
 
 def get_safety_service(uow: UnitOfWorkDep, settings: SettingsDep, clock: ClockDep) -> SafetyService:
@@ -111,7 +146,9 @@ GitHubServiceDep = Annotated[GitHubService, Depends(get_github_service)]
 ProfileServiceDep = Annotated[ProfileService, Depends(get_profile_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 RequestServiceDep = Annotated[RequestService, Depends(get_request_service)]
-TeamServiceDep = Annotated[TeamService, Depends(get_team_service)]
+SetupServiceDep = Annotated[SetupService, Depends(get_setup_service)]
+ReviewServiceDep = Annotated[ReviewService, Depends(get_review_service)]
+ActivityServiceDep = Annotated[ActivityService, Depends(get_activity_service)]
 SafetyServiceDep = Annotated[SafetyService, Depends(get_safety_service)]
 
 

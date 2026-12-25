@@ -11,6 +11,7 @@ from app.repositories.attempts import AttemptRepository
 from app.repositories.projects import (
     ProjectRepository,
     RequestRepository,
+    ReviewRepository,
     WorkspaceRepository,
 )
 from app.repositories.tokens import LoginSessionRepository, PasswordResetRepository
@@ -30,6 +31,7 @@ class UnitOfWork:
         self.resets = PasswordResetRepository(session)
         self.projects = ProjectRepository(session)
         self.requests = RequestRepository(session)
+        self.reviews = ReviewRepository(session)
         self.workspace = WorkspaceRepository(session)
         self.notifications = NotificationRepository(session)
         self.safety = SafetyRepository(session)

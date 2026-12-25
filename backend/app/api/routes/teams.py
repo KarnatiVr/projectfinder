@@ -2,19 +2,30 @@ from uuid import UUID
 
 from fastapi import APIRouter
 
-from app.api.dependencies import CurrentUser, TeamServiceDep
+from app.api.dependencies import (
+    CurrentUser,
+    RateLimiterDep,
+    ReviewServiceDep,
+    SetupServiceDep,
+    TeamServiceDep,
+)
 from app.schemas.project import (
     CheckInCreate,
     CreditUpdate,
     LinkCreate,
     MessageCreate,
-    TaskCreate,
-    TaskUpdate,
+    StepInput,
+    TaskFinish,
+    TaskInput,
+    TaskSendBack,
     TeamCard,
     Workspace,
 )
+from app.services.rate_limiter import Limit
 
 router = APIRouter(prefix="/teams", tags=["teams"])
+# Each of these makes us call GitHub, SonarQube or the team's own site.
+OUTSIDE_CHECKS = Limit("check", 60)
 
 
 @router.get("")
@@ -35,17 +46,51 @@ def check_in(
     return teams.workspace(user, project_id)
 
 
+@router.put("/{project_id}/setup/{key}")
+def finish_step(
+    project_id: UUID,
+    key: str,
+    body: StepInput,
+    user: CurrentUser,
+    setup: SetupServiceDep,
+    teams: TeamServiceDep,
+    limiter: RateLimiterDep,
+) -> Workspace:
+    limiter.hit(OUTSIDE_CHECKS, str(user.id))
+    setup.finish_step(user, project_id, key, body)
+    return teams.workspace(user, project_id)
+
+
+@router.post("/{project_id}/activity")
+def refresh_activity(project_id: UUID, user: CurrentUser, teams: TeamServiceDep) -> Workspace:
+    teams.refresh_activity(user, project_id)
+    return teams.workspace(user, project_id)
+
+
+@router.post("/{project_id}/submit")
+def submit_project(
+    project_id: UUID,
+    user: CurrentUser,
+    reviews: ReviewServiceDep,
+    teams: TeamServiceDep,
+    limiter: RateLimiterDep,
+) -> Workspace:
+    limiter.hit(OUTSIDE_CHECKS, str(user.id))
+    reviews.submit(user, project_id)
+    return teams.workspace(user, project_id)
+
+
 @router.post("/{project_id}/tasks")
 def add_task(
-    project_id: UUID, body: TaskCreate, user: CurrentUser, teams: TeamServiceDep
+    project_id: UUID, body: TaskInput, user: CurrentUser, teams: TeamServiceDep
 ) -> Workspace:
     teams.add_task(user, project_id, body)
     return teams.workspace(user, project_id)
 
 
-@router.patch("/{project_id}/tasks/{task_id}")
+@router.put("/{project_id}/tasks/{task_id}")
 def change_task(
-    project_id: UUID, task_id: UUID, body: TaskUpdate, user: CurrentUser, teams: TeamServiceDep
+    project_id: UUID, task_id: UUID, body: TaskInput, user: CurrentUser, teams: TeamServiceDep
 ) -> Workspace:
     teams.change_task(user, project_id, task_id, body)
     return teams.workspace(user, project_id)
@@ -56,6 +101,44 @@ def remove_task(
     project_id: UUID, task_id: UUID, user: CurrentUser, teams: TeamServiceDep
 ) -> Workspace:
     teams.remove_task(user, project_id, task_id)
+    return teams.workspace(user, project_id)
+
+
+@router.post("/{project_id}/tasks/{task_id}/pick-up")
+def pick_up_task(
+    project_id: UUID, task_id: UUID, user: CurrentUser, teams: TeamServiceDep
+) -> Workspace:
+    teams.pick_up_task(user, project_id, task_id)
+    return teams.workspace(user, project_id)
+
+
+@router.post("/{project_id}/tasks/{task_id}/put-back")
+def put_back_task(
+    project_id: UUID, task_id: UUID, user: CurrentUser, teams: TeamServiceDep
+) -> Workspace:
+    teams.put_back_task(user, project_id, task_id)
+    return teams.workspace(user, project_id)
+
+
+@router.post("/{project_id}/tasks/{task_id}/finish")
+def finish_task(
+    project_id: UUID,
+    task_id: UUID,
+    body: TaskFinish,
+    user: CurrentUser,
+    teams: TeamServiceDep,
+    limiter: RateLimiterDep,
+) -> Workspace:
+    limiter.hit(OUTSIDE_CHECKS, str(user.id))
+    teams.finish_task(user, project_id, task_id, body)
+    return teams.workspace(user, project_id)
+
+
+@router.post("/{project_id}/tasks/{task_id}/send-back")
+def send_back_task(
+    project_id: UUID, task_id: UUID, body: TaskSendBack, user: CurrentUser, teams: TeamServiceDep
+) -> Workspace:
+    teams.send_back_task(user, project_id, task_id, body)
     return teams.workspace(user, project_id)
 
 

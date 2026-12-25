@@ -68,11 +68,6 @@ def unmark_project(project_id: UUID, user: CurrentUser, projects: ProjectService
     projects.unmark(user, project_id)
 
 
-@router.post("/projects/{project_id}/finish", status_code=204)
-def finish_project(project_id: UUID, user: CurrentUser, projects: ProjectServiceDep) -> None:
-    projects.finish(user, project_id)
-
-
 @router.post("/projects/{project_id}/close", status_code=204)
 def close_project(project_id: UUID, user: CurrentUser, projects: ProjectServiceDep) -> None:
     projects.close(user, project_id)

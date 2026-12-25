@@ -115,11 +115,15 @@ class MeResponse(BaseModel):
     github_login: str
     is_onboarded: bool
     is_accountable: bool
+    is_mentor: bool
+    is_admin: bool
+    start_problem: str  # why a mentor can't start a project yet, or empty
     can_join: bool
     join_problem: str
     record: Record
     unread: int
     requests_waiting: int
+    reviews_waiting: int
 
 
 class PersonResponse(BaseModel):
@@ -134,6 +138,9 @@ class FinishedWork(BaseModel):
     role: str
     credit: str
     finished_at: datetime
+    rank: str
+    repo_url: str
+    live_url: str
     confirmed_by: list[PersonResponse]
 
 
@@ -150,6 +157,8 @@ class PublicProfile(BaseModel):
     languages: list[str]
     skills: list[SkillResponse]
     github_login: str
+    is_mentor: bool
+    mentored: int  # finished projects they led
     record: Record
     work: list[FinishedWork]
     joined_at: datetime

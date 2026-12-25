@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from app.schemas.user import PersonResponse, Record, SkillResponse
 
 Skills = Annotated[list[Skill], Field(min_length=1, max_length=3)]
 Stage = Literal["todo", "doing", "done"]
+Week = Annotated[int, Field(ge=1, le=26)]
 
 
 class RoleInput(BaseModel):
@@ -35,7 +36,8 @@ class ProjectCreate(BaseModel):
     hours_per_week: Hours
     days: Days
     languages: Languages
-    my_role: RoleInput
+    # What has to work before it counts as finished. The reviewer ticks these one by one.
+    requirements: Annotated[list[Annotated[str, text(300)]], Field(min_length=3, max_length=12)]
     roles: Annotated[list[RoleInput], Field(min_length=1, max_length=6)]
 
 
@@ -81,7 +83,19 @@ class ProjectCard(BaseModel):
     is_saved: bool
 
 
+class RequirementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    text: str
+    is_met: bool
+
+
 class ProjectDetail(ProjectCard):
+    requirements: list[RequirementResponse]
+    rank: str
+    repo_url: str
+    live_url: str
     roles: list[RoleResponse]
     owner_record: Record
     my_place: Literal["visitor", "none", "pending", "member", "owner"]
@@ -179,25 +193,72 @@ class MemberResponse(BaseModel):
     confirmed_by: list[PersonResponse]
 
 
-class TaskCreate(BaseModel):
+class TaskInput(BaseModel):
     title: Annotated[str, text(200)]
-    week: Annotated[int, Field(ge=1, le=26)]
+    details: Annotated[str, text(1000, required=False)] = ""
+    week: Week
     assignee_id: UUID | None = None
 
 
-class TaskUpdate(BaseModel):
-    stage: Stage | None = None
-    week: Annotated[int, Field(ge=1, le=26)] | None = None
+class TaskFinish(BaseModel):
+    commit: Annotated[str, text(300)]
+
+
+class TaskSendBack(BaseModel):
+    note: Annotated[str, text(400)]
 
 
 class TaskResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: UUID
     title: str
+    details: str
     week: int
     stage: Stage
     assignee_id: UUID | None
+    commit_sha: str
+    commit_url: str
+    commit_author: str  # when it isn't the person who did the task, otherwise empty
+    sent_back: str
+
+
+class StepInput(BaseModel):
+    url: Annotated[WebLink, Field()] = ""
+    skip: bool = False
+
+
+class StepResponse(BaseModel):
+    key: str
+    name: str
+    needs_link: bool
+    can_skip: bool
+    is_done: bool
+    is_skipped: bool
+    url: str
+    done_by: PersonResponse | None
+
+
+class DayActivity(BaseModel):
+    day: date
+    commits: int
+
+
+class Activity(BaseModel):
+    """What the team put on its main branch lately."""
+
+    days: list[DayActivity]  # oldest first, today last
+    by_person: dict[UUID, int]  # commits in those days
+    last_commit_at: datetime | None
+    checked_at: datetime | None
+    is_quiet: bool
+
+
+class ReviewResponse(BaseModel):
+    id: UUID
+    reviewer: PersonResponse | None
+    submitted_at: datetime
+    decided_at: datetime | None
+    is_approved: bool
+    feedback: str
 
 
 class MessageCreate(BaseModel):
@@ -234,6 +295,11 @@ class Workspace(BaseModel):
     week: int  # of the project, from 1
     shared_days: list[int]
     can_leave_freely: bool
+    requirements: list[RequirementResponse]
+    setup: list[StepResponse]
+    activity: Activity
+    submit_problem: str  # what is left before it can go to review, or empty
+    review: ReviewResponse | None  # the latest round
     members: list[MemberResponse]
     tasks: list[TaskResponse]
     messages: list[MessageResponse]

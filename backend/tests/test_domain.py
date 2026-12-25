@@ -10,6 +10,7 @@ from app.domain.catalog import GITHUB_LANGUAGES, SKILLS
 from app.domain.checkins import current_week, is_on_trial, is_quiet, missed_in_a_row
 from app.domain.levels import Experience, current_level, starting_level
 from app.domain.matching import Matcher, Opening, Person
+from app.domain.setup import commit_id, live_address, repo_name, scan_key
 
 START = datetime(2027, 1, 1, tzinfo=UTC)
 
@@ -148,3 +149,40 @@ def test_accountability_check() -> None:
 
 def test_github_languages_are_skills_we_know() -> None:
     assert set(GITHUB_LANGUAGES.values()) <= set(SKILLS)
+
+
+def test_repository_links() -> None:
+    assert repo_name("https://github.com/team/map") == "team/map"
+    assert repo_name("https://github.com/team/map.git") == "team/map"
+    assert repo_name("https://github.com/team/map/tree/main/src") == "team/map"
+    for bad in ("https://github.com/team", "https://gitlab.com/a/b", "https://github.com/a/.."):
+        assert repo_name(bad) == ""
+
+
+def test_live_links_only_open_known_hosts() -> None:
+    assert live_address("http://map.onrender.com/") == "https://map.onrender.com/"
+    assert live_address("https://map.pages.dev/app?x=1") == "https://map.pages.dev/app"
+    for bad in (
+        "http://localhost",
+        "http://169.254.169.254/latest",
+        "https://onrender.com.evil.com",
+        "https://evilonrender.com",
+        "https://map.onrender.com:22/",
+    ):
+        assert live_address(bad) == "", bad
+
+
+def test_scan_links() -> None:
+    assert scan_key("https://sonarcloud.io/summary/new_code?id=team_map&branch=main") == "team_map"
+    assert scan_key("https://sonarcloud.io/projects") == ""
+    assert scan_key("https://example.com/?id=team_map") == ""
+
+
+def test_commit_ids() -> None:
+    sha = "a1b2c3d4" * 5
+    assert commit_id(f" {sha.upper()} ", "team/map") == sha
+    assert commit_id("a1b2c3d", "team/map") == "a1b2c3d"
+    assert commit_id(f"github.com/Team/map/commit/{sha}", "team/map") == sha
+    assert commit_id(f"https://github.com/other/map/commit/{sha}", "team/map") == ""
+    assert commit_id("https://github.com/team/map/pull/4", "team/map") == ""
+    assert commit_id("done", "team/map") == ""

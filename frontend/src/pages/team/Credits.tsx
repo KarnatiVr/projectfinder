@@ -20,10 +20,10 @@ export function Credits({ space, update }: TeamProps) {
           <h2>You finished it. Who did what?</h2>
           <p className="soft">Your part goes on your profile once one teammate confirms it.</p>
         </div>
-        {mine && <MyCredit mine={mine} space={space} update={update} />}
+        {mine && !mine.is_owner && <MyCredit mine={mine} space={space} update={update} />}
         <ul className="list">
           {space.members
-            .filter((member) => !member.is_me)
+            .filter((member) => !member.is_me && !member.is_owner)
             .map((member) => (
               <Teammate key={member.id} member={member} space={space} update={update} />
             ))}

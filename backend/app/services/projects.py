@@ -1,13 +1,17 @@
 from uuid import UUID
 
-from app.core.errors import AppError, ForbiddenError, NotFoundError
-from app.models import Membership, Project, ProjectRole, User
-from app.models.project import CLOSED, FINISHED, OPEN
+from app.core.config import Settings
+from app.core.errors import ForbiddenError, NotFoundError
+from app.domain.catalog import RANKS
+from app.models import Membership, Project, ProjectRole, Requirement, User
+from app.models.project import CLOSED, OPEN
 from app.repositories.projects import Search
 from app.repositories.unit_of_work import UnitOfWork
-from app.schemas.project import Feed, ProjectCard, ProjectCreate, ProjectDetail, RoleInput
+from app.schemas.project import Feed, ProjectCard, ProjectCreate, ProjectDetail
+from app.schemas.review import ShowcaseCard
 from app.services.clock import Clock
-from app.services.presenter import Presenter
+from app.services.ending import end_project
+from app.services.presenter import Presenter, person, requirement_responses
 from app.services.readiness import Readiness
 
 STRONG_SHOWN, INTERESTS_SHOWN, ONE_CHANGE_SHOWN = 6, 6, 6
@@ -17,22 +21,16 @@ RESULTS_SHOWN = 60
 class ProjectService:
     """Starting, finding and ending projects."""
 
-    def __init__(self, uow: UnitOfWork, clock: Clock) -> None:
+    def __init__(self, uow: UnitOfWork, settings: Settings, clock: Clock) -> None:
         self._uow = uow
+        self._settings = settings
         self._clock = clock
 
     def create(self, owner: User, wanted: ProjectCreate) -> ProjectDetail:
-        Readiness(self._uow).require_can_start(owner)
+        Readiness(self._uow, self._settings).require_can_start(owner)
         now = self._clock.now()
 
-        def role(position: int, wanted_role: RoleInput) -> ProjectRole:
-            return ProjectRole(
-                position=position,
-                name=wanted_role.name,
-                skills=list(dict.fromkeys(wanted_role.skills)),
-            )
-
-        mine = role(0, wanted.my_role)
+        mentor = ProjectRole(position=0, name="Mentor", skills=[])
         project = Project(
             owner=owner,
             title=wanted.title,
@@ -45,10 +43,19 @@ class ProjectService:
             languages=wanted.languages,
             status=OPEN,
             created_at=now,
-            roles=[mine, *(role(i, r) for i, r in enumerate(wanted.roles, start=1))],
+            roles=[
+                mentor,
+                *(
+                    ProjectRole(position=i, name=r.name, skills=list(dict.fromkeys(r.skills)))
+                    for i, r in enumerate(wanted.roles, start=1)
+                ),
+            ],
+            requirements=[
+                Requirement(position=i, text=text) for i, text in enumerate(wanted.requirements)
+            ],
         )
         self._uow.projects.add(project)
-        project.memberships.append(Membership(user=owner, role=mine, joined_at=now))
+        project.memberships.append(Membership(user=owner, role=mentor, joined_at=now))
         self._uow.commit()
         return self.detail(project.id, owner)
 
@@ -58,6 +65,10 @@ class ProjectService:
         waiting = self._uow.requests.pending_of(viewer.id) if viewer else {}
         return ProjectDetail(
             **presenter.card(project).model_dump(),
+            requirements=requirement_responses(project),
+            rank=project.rank,
+            repo_url=project.repo_url,
+            live_url=project.live_url,
             roles=list(presenter.roles(project)),
             owner_record=presenter.record(project.owner),
             my_place=self._place(project, viewer, project.id in waiting),
@@ -164,40 +175,41 @@ class ProjectService:
         self._uow.projects.unmark(user.id, kind="hidden")
         self._uow.commit()
 
-    def finish(self, owner: User, project_id: UUID) -> None:
-        project = self._owned(owner, project_id)
-        if len(project.members) < 2:
-            raise AppError(
-                "A finished project needs a team, because teammates confirm each other’s work."
+    def showcase(self, viewer: User | None, topic: str, rank: str) -> list[ShowcaseCard]:
+        """Finished and reviewed projects, the best ones first."""
+        blocked = self._uow.safety.hidden_from(viewer.id) if viewer else set()
+        projects = [
+            project
+            for project in self._uow.projects.finished(topic, rank)
+            if project.owner_id not in blocked
+        ]
+        # They come newest first, and Python's sort keeps that order within a rank.
+        projects.sort(key=lambda project: RANKS.index(project.rank), reverse=True)
+        return [
+            ShowcaseCard(
+                id=project.id,
+                title=project.title,
+                summary=project.summary,
+                topic=project.topic,
+                rank=project.rank,
+                repo_url=project.repo_url,
+                live_url=project.live_url,
+                finished_at=project.finished_at or project.created_at,
+                team=[person(m.user) for m in project.builders],
+                mentor=person(project.owner),
             )
-        self._end(project, FINISHED, f"{project.title} is finished. Say who did what.")
+            for project in projects
+        ]
 
     def close(self, owner: User, project_id: UUID) -> None:
         """Stop without finishing. Nobody on the team gets a mark for it."""
         project = self._owned(owner, project_id)
-        self._end(project, CLOSED, f"{project.title} was closed by {owner.name}.")
+        news = f"{project.title} was closed by {owner.name}."
+        end_project(self._uow, project, CLOSED, news, self._clock.now())
+        self._uow.commit()
 
     def _owned(self, owner: User, project_id: UUID) -> Project:
         project = self._uow.projects.get(project_id, for_update=True)
         if project is None or project.owner_id != owner.id or project.status != OPEN:
             raise NotFoundError("You don’t have an open project here.")
         return project
-
-    def _end(self, project: Project, status: str, news: str) -> None:
-        now = self._clock.now()
-        project.status = status
-        if status == FINISHED:
-            project.finished_at = now
-        path = f"/team/{project.id}" if status == FINISHED else "/feed"
-        for member in project.members:
-            if member.user_id != project.owner_id:
-                self._uow.notifications.add(user_id=member.user_id, text=news, path=path, now=now)
-        for request in self._uow.requests.pending_for_project(project.id):
-            request.status = "declined"
-            self._uow.notifications.add(
-                user_id=request.user_id,
-                text=f"{project.title} is no longer looking for people.",
-                path="/feed",
-                now=now,
-            )
-        self._uow.commit()

@@ -1,11 +1,13 @@
 import { Link } from 'react-router';
 import type { TeamCard } from '@/api/types';
+import { useMe } from '@/auth/AuthContext';
 import { Avatar } from '@/components/Avatar';
 import { PageTitle } from '@/components/PageTitle';
 import { Empty, Loading, Problem } from '@/components/Status';
 import { useLoad } from '@/hooks/useLoad';
 
 export function TeamsPage() {
+  const me = useMe();
   const { data: teams, error, reload } = useLoad<TeamCard[]>('/teams');
   if (error && !teams) return <Problem message={error.message} retry={reload} />;
   if (!teams) return <Loading />;
@@ -43,20 +45,31 @@ export function TeamsPage() {
   return (
     <main className="wrap page stack loose">
       <PageTitle>Your teams</PageTitle>
-      <h1>Your teams</h1>
+      <div className="row spread">
+        <h1>Your teams</h1>
+        {me.is_mentor && !!teams.length && (
+          <Link className="button" to="/projects/new">
+            Start a project
+          </Link>
+        )}
+      </div>
       {!teams.length && (
         <Empty title="You’re not on a team yet">
-          <p>Ask to join a project that matches you. Beginners are welcome on beginner projects.</p>
+          <p>
+            {me.is_mentor
+              ? 'Start a project, and people who match can ask to join.'
+              : 'Ask to join a project that matches you. Beginners are welcome on beginner projects.'}
+          </p>
           <div>
-            <Link className="button" to="/feed">
-              See projects for you
+            <Link className="button" to={me.is_mentor ? '/projects/new' : '/feed'}>
+              {me.is_mentor ? 'Start a project' : 'See projects for you'}
             </Link>
           </div>
         </Empty>
       )}
       {group(
         'Building now',
-        teams.filter((team) => team.status === 'open'),
+        teams.filter((team) => team.status !== 'finished'),
       )}
       {group(
         'Finished',

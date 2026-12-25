@@ -1,19 +1,23 @@
 from datetime import datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, SmallInteger, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.domain.setup import LIVE, REPO
 from app.models.base import Base
 from app.models.user import User
 
-OPEN, FINISHED, CLOSED = "open", "finished", "closed"
+OPEN, REVIEW, FINISHED, CLOSED = "open", "review", "finished", "closed"
 
 
 class Project(Base):
     __tablename__ = "projects"
-    __table_args__ = (CheckConstraint("status IN ('open', 'finished', 'closed')", name="status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('open', 'review', 'finished', 'closed')", name="status"),
+    )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     owner_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -28,6 +32,9 @@ class Project(Base):
     status: Mapped[str] = mapped_column(String(10), default=OPEN, index=True)
     created_at: Mapped[datetime] = mapped_column(index=True)
     finished_at: Mapped[datetime | None]
+    rank: Mapped[str] = mapped_column(String(12), default="")  # given by the reviewer
+    activity_checked_at: Mapped[datetime | None]  # when we last read its commits
+    quiet_told_at: Mapped[datetime | None]  # when the mentor last heard it went quiet
 
     owner: Mapped[User] = relationship(lazy="joined", innerjoin=True)
     roles: Mapped[list["ProjectRole"]] = relationship(
@@ -36,6 +43,27 @@ class Project(Base):
     memberships: Mapped[list["Membership"]] = relationship(
         cascade="all, delete-orphan", lazy="selectin", order_by="Membership.joined_at"
     )
+
+    requirements: Mapped[list["Requirement"]] = relationship(
+        cascade="all, delete-orphan", order_by="Requirement.position"
+    )
+    steps: Mapped[list["SetupStep"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
+
+    def link(self, step: str) -> str:
+        return next((s.url for s in self.steps if s.key == step), "")
+
+    @property
+    def repo_url(self) -> str:
+        return self.link(REPO)
+
+    @property
+    def live_url(self) -> str:
+        return self.link(LIVE)
+
+    @property
+    def builders(self) -> list["Membership"]:
+        """The team without its mentor."""
+        return [m for m in self.members if m.user_id != self.owner_id]
 
     @property
     def members(self) -> list["Membership"]:
@@ -166,6 +194,76 @@ class ProjectMark(Base):
     kind: Mapped[str] = mapped_column(String(6))  # saved or hidden
 
 
+class Requirement(Base):
+    """Something that has to work before the project counts as finished. Written by the mentor."""
+
+    __tablename__ = "requirements"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    position: Mapped[int] = mapped_column(SmallInteger)
+    text: Mapped[str] = mapped_column(String(300))
+    is_met: Mapped[bool] = mapped_column(default=False)  # ticked by the reviewer
+
+
+class SetupStep(Base):
+    """A step from `domain/setup.py` that the team has done."""
+
+    __tablename__ = "setup_steps"
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    key: Mapped[str] = mapped_column(String(20), primary_key=True)
+    url: Mapped[str] = mapped_column(String(300), default="", index=True)
+    is_skipped: Mapped[bool] = mapped_column(default=False)
+    done_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    done_at: Mapped[datetime]
+
+    done_by: Mapped[User | None] = relationship(lazy="joined")
+
+
+class Commit(Base):
+    """A commit on a project's main branch, as GitHub reported it."""
+
+    __tablename__ = "commits"
+
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True
+    )
+    sha: Mapped[str] = mapped_column(String(40), primary_key=True)
+    author: Mapped[str] = mapped_column(String(60))
+    message: Mapped[str] = mapped_column(String(200))
+    committed_at: Mapped[datetime]
+
+
+class Review(Base):
+    """One round of review. A project sent back gets a new round when it comes in again."""
+
+    __tablename__ = "reviews"
+    __table_args__ = (
+        Index("uq_reviews_open", "project_id", unique=True, postgresql_where="decided_at IS NULL"),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    project_id: Mapped[UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="CASCADE"), index=True
+    )
+    reviewer_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSONB)  # what our checks found
+    submitted_at: Mapped[datetime]
+    decided_at: Mapped[datetime | None]
+    is_approved: Mapped[bool] = mapped_column(default=False)
+    feedback: Mapped[str] = mapped_column(String(2000), default="")
+
+    project: Mapped[Project] = relationship(lazy="joined", innerjoin=True)
+    reviewer: Mapped[User | None] = relationship(lazy="joined")
+
+
 class Task(Base):
     __tablename__ = "tasks"
 
@@ -178,6 +276,10 @@ class Task(Base):
     stage: Mapped[str] = mapped_column(String(5), default="todo")  # todo, doing or done
     assignee_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     created_at: Mapped[datetime]
+    details: Mapped[str] = mapped_column(String(1000), default="")
+    commit_sha: Mapped[str] = mapped_column(String(40), default="")  # set when it's done
+    commit_author: Mapped[str] = mapped_column(String(60), default="")
+    sent_back: Mapped[str] = mapped_column(String(400), default="")  # why the mentor reopened it
 
 
 class Message(Base):

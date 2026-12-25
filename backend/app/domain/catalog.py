@@ -4,6 +4,9 @@ LEVELS = ("Beginner", "Intermediate", "Expert")
 
 STATUSES = ("Student", "Recent graduate", "Moving into IT", "Working in IT", "Between jobs")
 
+# How good a finished project is, best last. A reviewer decides.
+RANKS = ("Working", "Solid", "Outstanding")
+
 ROLES = (
     "Frontend",
     "Backend",

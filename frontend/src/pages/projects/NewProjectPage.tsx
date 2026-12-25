@@ -13,19 +13,26 @@ import { DAYS } from '@/lib/format';
 import { AccountabilityCheck } from './AccountabilityCheck';
 
 const MAX_ROLES = 6;
+const MIN_REQUIREMENTS = 3;
+const MAX_REQUIREMENTS = 12;
+const EXAMPLES = [
+  'Shows every bus from one town with its times',
+  'Search by the name of a stop',
+  'Still opens when the phone is offline',
+];
 const NO_ROLE: RoleInput = { name: '', skills: [] };
 
 export function NewProjectPage() {
   const me = useMe();
-  if (!me.can_join) {
+  if (me.start_problem) {
     return (
       <main className="wrap page narrow stack">
         <PageTitle>Start a project</PageTitle>
-        <h1>One thing before you start</h1>
-        <p>{me.join_problem}</p>
+        <h1>You can’t start a project right now</h1>
+        <p>{me.start_problem}</p>
         <div>
-          <Link className="button" to="/profile">
-            Go to your profile
+          <Link className="button" to={me.is_mentor ? '/teams' : '/feed'}>
+            {me.is_mentor ? 'See your teams' : 'See projects you can join'}
           </Link>
         </div>
       </main>
@@ -48,7 +55,7 @@ function ProjectForm() {
     hours_per_week: Math.min(me.hours_per_week, 8),
     days: me.days,
     languages: me.languages,
-    my_role: NO_ROLE,
+    requirements: ['', '', ''],
     roles: [NO_ROLE],
   });
   const change = (changes: Partial<ProjectCreate>) => setForm({ ...form, ...changes });
@@ -56,7 +63,8 @@ function ProjectForm() {
   const publish = onSubmit(async () => {
     const problem = problemWith(form);
     if (problem) throw new Error(problem);
-    const project = await api.post<ProjectDetail>('/projects', form);
+    const requirements = form.requirements.filter((text) => text.trim());
+    const project = await api.post<ProjectDetail>('/projects', { ...form, requirements });
     await navigate(`/projects/${project.id}`, { replace: true });
   });
 
@@ -75,8 +83,8 @@ function ProjectForm() {
             onChange={(event) => change({ title: event.target.value })}
           />
           <TextArea
-            label="What it does, and what “finished” means"
-            hint="Say who it’s for and the first version you want to reach. Small and finished beats big and abandoned."
+            label="What it does"
+            hint="Say who it’s for and what problem it solves. Keep it small enough for six weeks."
             rows={6}
             maxLength={1200}
             value={form.summary}
@@ -98,8 +106,40 @@ function ProjectForm() {
           />
         </section>
         <section className="stack">
-          <h2>Your role</h2>
-          <RoleFields role={form.my_role} onChange={(role) => change({ my_role: role })} />
+          <div className="stack tight">
+            <h2>It’s finished when</h2>
+            <p className="soft">
+              Write what has to work, one thing per line. Another mentor tests exactly these at the
+              end, so make each one something a stranger could check.
+            </p>
+          </div>
+          {form.requirements.map((requirement, index) => (
+            <Field
+              key={index}
+              label={`Requirement ${index + 1}`}
+              placeholder={EXAMPLES[index]}
+              maxLength={300}
+              value={requirement}
+              onChange={(event) =>
+                change({
+                  requirements: form.requirements.map((other, i) =>
+                    i === index ? event.target.value : other,
+                  ),
+                })
+              }
+            />
+          ))}
+          {form.requirements.length < MAX_REQUIREMENTS && (
+            <div>
+              <button
+                type="button"
+                className="button quiet"
+                onClick={() => change({ requirements: [...form.requirements, ''] })}
+              >
+                Add another requirement
+              </button>
+            </div>
+          )}
         </section>
         <section className="stack">
           <h2>Who you need</h2>
@@ -212,7 +252,8 @@ function problemWith(form: ProjectCreate): string {
   if (!form.title.trim()) return 'Give it a title.';
   if (!form.summary.trim()) return 'Describe the project.';
   if (!form.topic) return 'Choose a topic.';
-  if (!isReady(form.my_role)) return 'Choose your own role and at least one skill for it.';
+  if (form.requirements.filter((text) => text.trim()).length < MIN_REQUIREMENTS)
+    return `Write at least ${MIN_REQUIREMENTS} requirements.`;
   if (!form.roles.every(isReady))
     return 'Every role you need has to have a name and at least one skill.';
   if (!form.days.length) return 'Pick at least one day.';

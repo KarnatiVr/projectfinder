@@ -37,7 +37,7 @@ export function Links({ space, update }: TeamProps) {
           ))}
         </ul>
       ) : (
-        <p className="soft">Keep the repository, designs and call link here.</p>
+        <p className="soft">Keep designs, notes and the call link here.</p>
       )}
       {isOpen && (
         <form
@@ -51,7 +51,7 @@ export function Links({ space, update }: TeamProps) {
         >
           <Field
             label="Name"
-            placeholder="Code"
+            placeholder="Team call"
             maxLength={60}
             value={link.label}
             onChange={(event) => setLink({ ...link, label: event.target.value })}
@@ -59,7 +59,7 @@ export function Links({ space, update }: TeamProps) {
           <Field
             label="Address"
             inputMode="url"
-            placeholder="github.com/you/project"
+            placeholder="meet.google.com/abc-defg-hij"
             maxLength={300}
             value={link.url}
             onChange={(event) => setLink({ ...link, url: event.target.value })}

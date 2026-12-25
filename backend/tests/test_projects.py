@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import Make
+from tests.conftest import PROJECT, RIGHT_ANSWERS, Make
 
 
 def ids(cards: list[dict[str, str]]) -> list[str]:
@@ -23,7 +23,7 @@ def test_every_project_appears_once_in_its_best_place(make: Make) -> None:
     ravi = make("Ravi")
     ravi.starts(title="Strong")
     ravi.starts(title="Food but too long", hours_per_week=20)
-    ravi.starts(title="One change", topic="Health", hours_per_week=20)
+    make("Asha").starts(title="One change", topic="Health", hours_per_week=20)
     feed = make("Meera").get("/me/feed")
     assert feed["top"]["title"] == "Strong"
     assert ids(feed["interests"]) == ["Food but too long"]
@@ -125,13 +125,37 @@ def test_only_the_owner_answers_and_only_the_sender_withdraws(make: Make) -> Non
 
 
 def test_nobody_takes_on_more_than_three_projects(make: Make) -> None:
-    ravi, meera = make("Ravi"), make("Meera")
-    for number in range(3):
-        ravi.starts(title=f"Project {number}")
-    assert not ravi.get("/me")["can_join"]
-    asked = make("Asha").starts()
-    ravi.asks(asked, expect=403)
-    meera.asks(asked)
+    meera = make("Meera")
+    mentors = [make(name) for name in ("Ravi", "Asha", "Farida", "Arjun")]
+    for mentor in mentors[:3]:
+        meera.asks(mentor.starts())
+        mentor.accepts_first()
+    assert "3 active projects" in meera.get("/me")["join_problem"]
+    meera.asks(mentors[3].starts(), expect=403)
+
+
+def test_a_mentor_leads_at_most_two_teams(make: Make) -> None:
+    ravi = make("Ravi")
+    ravi.starts()
+    first = ravi.starts()
+    ravi.post("/projects", PROJECT, expect=403)
+    ravi.post(f"/projects/{first['id']}/close")
+    ravi.starts()
+
+
+def test_only_mentors_start_projects(make: Make) -> None:
+    meera = make("Meera")
+    meera.post("/me/accountability-check", {"answers": RIGHT_ANSWERS}, expect=200)
+    assert "Only mentors" in meera.post("/projects", PROJECT, expect=403)["error"]
+
+
+def test_a_project_needs_real_requirements(make: Make) -> None:
+    ravi = make("Ravi")
+    project = ravi.starts()
+    assert [r["text"] for r in project["requirements"]] == PROJECT["requirements"]
+    assert project["roles"][0]["name"] == "Mentor"
+    response = ravi.post("/projects", {**PROJECT, "requirements": ["Works"]}, expect=422)
+    assert "at least 3 requirements" in response["error"]
 
 
 def test_closing_tells_people_who_were_waiting(make: Make) -> None:

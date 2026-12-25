@@ -70,6 +70,26 @@
   margin-left: auto;
 }
 
+.bell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--ink);
+}
+
+.bell:hover {
+  background: var(--panel-lit);
+}
+
+.bell .count {
+  position: absolute;
+  top: 0;
+  right: -2px;
+}
+
 .me {
   display: grid;
   place-items: center;
@@ -101,24 +121,30 @@
 }
 
 @media (max-width: 420px) {
+  /* Mentors have the same button on their Teams page. */
+  .start {
+    display: none;
+  }
+
   .logo {
     font-size: 16px;
     gap: 8px;
   }
 
   .nav {
-    gap: 12px;
+    gap: 11px;
   }
 
   .link {
-    font-size: 14px;
+    gap: 4px;
+    font-size: 13.5px;
   }
 
   .end {
     gap: 6px;
   }
 
-  .end :global(.button) {
+  .end :global(.button):not(.start) {
     padding: 8px 12px;
     font-size: 15px;
   }

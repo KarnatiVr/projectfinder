@@ -3,7 +3,7 @@ import { api } from '@/api/client';
 import type { Member, Workspace } from '@/api/types';
 import { PersonLink } from '@/components/Avatar';
 import { ConfirmButton } from '@/components/ConfirmButton';
-import { ago, count, daysLeft } from '@/lib/format';
+import { ago, count, dayNames, daysLeft } from '@/lib/format';
 import type { TeamProps } from './TeamPage';
 
 export function Members({ space, update }: TeamProps) {
@@ -11,6 +11,13 @@ export function Members({ space, update }: TeamProps) {
   return (
     <section className="stack">
       <h2>Team</h2>
+      {members.length > 1 && (
+        <p className="soft">
+          {space.shared_days.length
+            ? `Everyone is free ${dayNames(space.shared_days)}.`
+            : 'No day suits everyone, so agree on one in the messages.'}
+        </p>
+      )}
       <ul className="list">
         {members.map((member) => (
           <li key={member.id} className="stack tight">
@@ -19,7 +26,11 @@ export function Members({ space, update }: TeamProps) {
               <span className="soft small">{member.role}</span>
             </div>
             <div className="row">
-              {member.is_owner && <span className="tag">Started it</span>}
+              {!member.is_owner && !!space.activity.by_person[member.person.id] && (
+                <span className="tag good">
+                  {count(space.activity.by_person[member.person.id] ?? 0, 'commit')} in 14 days
+                </span>
+              )}
               {member.trial_ends_at && (
                 <span className="tag">
                   Trial, {count(daysLeft(member.trial_ends_at), 'day')} left

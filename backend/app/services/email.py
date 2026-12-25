@@ -21,6 +21,13 @@ class ConsoleEmailSender:
         print(f"\n--- Email to {to} ---\n{subject}\n\n{body}\n---\n", flush=True)
 
 
+class NoEmailSender:
+    """Production without an email service. Never logs the text: it can hold a reset link."""
+
+    def send(self, *, to: str, subject: str, body: str) -> None:
+        logger.warning("No email service is set up, so this was not sent: %r", subject)
+
+
 class SmtpEmailSender:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -46,4 +53,6 @@ class SmtpEmailSender:
 
 
 def build_email_sender(settings: Settings) -> EmailSender:
-    return SmtpEmailSender(settings) if settings.smtp_host else ConsoleEmailSender()
+    if settings.smtp_host:
+        return SmtpEmailSender(settings)
+    return NoEmailSender() if settings.is_production else ConsoleEmailSender()

@@ -1,6 +1,7 @@
 from dataclasses import replace
 from uuid import UUID
 
+from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.domain.levels import current_level
 from app.domain.matching import Matcher
@@ -26,12 +27,13 @@ MAX_WAITING = 10
 class RequestService:
     """Asking to join a project, and answering."""
 
-    def __init__(self, uow: UnitOfWork, clock: Clock) -> None:
+    def __init__(self, uow: UnitOfWork, settings: Settings, clock: Clock) -> None:
         self._uow = uow
+        self._settings = settings
         self._clock = clock
 
     def ask(self, user: User, project_id: UUID, wanted: JoinRequestCreate) -> None:
-        Readiness(self._uow).require_can_join(user)
+        Readiness(self._uow, self._settings).require_can_join(user)
         project = self._uow.projects.get(project_id)
         hidden = self._uow.safety.hidden_from(user.id)
         if project is None or project.status != OPEN or project.owner_id in hidden:

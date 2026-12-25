@@ -21,23 +21,14 @@ def test_a_team_space_is_only_for_the_team(team: Team, make: Make) -> None:
 def test_working_together(team: Team) -> None:
     ravi, meera, project = team
     path = f"/teams/{project}"
-    space = ravi.post(
-        f"{path}/tasks", {"title": "Map", "week": 2, "assignee_id": meera.id}, expect=200
-    )
-    task = space["tasks"][0]["id"]
-    meera.patch(f"{path}/tasks/{task}", {"stage": "doing"})
-    ravi.post(f"{path}/tasks", {"title": "Too late", "week": 9}, expect=400)
     meera.post(f"{path}/messages", {"text": "Started!"}, expect=200)
-    meera.post(f"{path}/links", {"label": "Code", "url": "github.com/us/map"}, expect=200)
-    meera.post(f"{path}/links", {"label": "Again", "url": "github.com/us/map"}, expect=409)
+    meera.post(f"{path}/links", {"label": "Call", "url": "meet.google.com/abc"}, expect=200)
+    meera.post(f"{path}/links", {"label": "Again", "url": "meet.google.com/abc"}, expect=409)
     meera.post(f"{path}/links", {"label": "Bad", "url": "javascript:x"}, expect=422)
-
     space = ravi.get(path)
-    assert space["tasks"][0]["stage"] == "doing"
     assert space["messages"][0]["person"]["name"] == "Meera"
-    assert space["links"][0]["url"] == "https://github.com/us/map"
+    assert space["links"][0]["url"] == "https://meet.google.com/abc"
     assert space["shared_days"] == [1, 3, 5]
-    assert ravi.delete(f"{path}/tasks/{task}", expect=200)["tasks"] == []
 
 
 def test_leaving_during_the_trial_leaves_no_mark(team: Team) -> None:
@@ -98,33 +89,6 @@ def test_the_owner_can_end_a_trial(team: Team) -> None:
     trial = member(ravi.get(f"/teams/{project}"), "Meera")
     ravi.post(f"/teams/{project}/members/{trial['id']}/reopen-role", expect=200)
     assert meera.get(f"/people/{meera.id}")["record"]["left_midway"] == 0
-
-
-def test_finishing_puts_confirmed_work_on_profiles(team: Team) -> None:
-    ravi, meera, project = team
-    meera.put(f"/teams/{project}/credit", {"credit": "Early"}, expect=409)
-    ravi.post(f"/projects/{project}/finish")
-    path = f"/teams/{project}"
-    mine = member(meera.get(path), "Meera")["id"]
-    ravi.post(f"{path}/members/{mine}/confirm", expect=400)  # nothing written yet
-    meera.put(f"{path}/credit", {"credit": "Built the map in React."})
-    meera.post(f"{path}/members/{mine}/confirm", expect=400)  # not your own
-    assert meera.get(f"/people/{meera.id}")["work"] == []
-
-    ravi.post(f"{path}/members/{mine}/confirm", expect=200)
-    profile = meera.get(f"/people/{meera.id}")
-    assert profile["record"] == {"finished": 1, "left_midway": 0}
-    assert profile["work"][0]["credit"] == "Built the map in React."
-    assert profile["work"][0]["confirmed_by"] == [{"id": ravi.id, "name": "Ravi"}]
-
-    # Changing the words needs a new confirmation.
-    meera.put(f"{path}/credit", {"credit": "Built everything."})
-    assert meera.get(f"/people/{meera.id}")["work"] == []
-
-
-def test_a_project_needs_a_team_to_finish(make: Make) -> None:
-    ravi = make("Ravi")
-    ravi.post(f"/projects/{ravi.starts()['id']}/finish", expect=400)
 
 
 def test_a_closed_project_marks_nobody(team: Team, clock: FakeClock) -> None:

@@ -10,7 +10,23 @@ import type { TeamProps } from './TeamPage';
 export function CheckInBox({ space, update }: TeamProps) {
   const [report, setReport] = useState({ done: '', next_up: '', blocker: '' });
   const { onSubmit, isBusy, error } = useSubmit();
+  const [isOpen, setIsOpen] = useState(false);
   if (!space.members.find((member) => member.is_me)?.needs_check_in) return null;
+  if (!isOpen) {
+    return (
+      <div className="box row spread">
+        <div className="stack tight">
+          <strong>Your update for this week is due</strong>
+          <span className="soft small">
+            Two lines. Miss two weeks in a row and your role can go to someone else.
+          </span>
+        </div>
+        <button className="button quiet" onClick={() => setIsOpen(true)}>
+          Write update
+        </button>
+      </div>
+    );
+  }
 
   const input = (key: keyof typeof report) => ({
     maxLength: 500,
@@ -28,9 +44,7 @@ export function CheckInBox({ space, update }: TeamProps) {
       <div className="box stack" style={{ border: 0 }}>
         <div className="stack tight">
           <h2>Your update for this week</h2>
-          <p className="soft">
-            One line each. Miss two weeks in a row and your role can go to someone else.
-          </p>
+          <p className="soft">One line each.</p>
         </div>
         <div className="cards">
           <Field label="What did you get done?" required {...input('done')} />

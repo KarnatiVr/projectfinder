@@ -13,7 +13,9 @@ class Settings(BaseSettings):
 
     database_url: SecretStr
     environment: Literal["development", "production"] = "development"
-    app_url: str = "http://localhost:5173"
+    app_url: str = ""
+    # Render sets this by itself, so APP_URL is only needed for your own domain.
+    render_external_url: str = ""
 
     session_days: int = 30
     reset_token_minutes: int = 30
@@ -27,6 +29,12 @@ class Settings(BaseSettings):
     # From github.com/settings/developers. Empty hides everything about GitHub.
     github_client_id: str = ""
     github_client_secret: SecretStr = SecretStr("")
+
+    # GitHub names, separated by commas, of the people who can make others mentors.
+    admin_github_logins: str = ""
+
+    # Lets the daily GitHub Action start the daily job. Empty switches the job off.
+    jobs_token: SecretStr = SecretStr("")
 
     # Where reports about people are sent. Empty keeps them in the database only.
     moderator_email: str = ""
@@ -50,16 +58,30 @@ class Settings(BaseSettings):
         return value.rstrip("/")
 
     @model_validator(mode="after")
+    def choose_address(self) -> Self:
+        self.app_url = self.app_url or self.render_external_url or "http://localhost:5173"
+        return self
+
+    @model_validator(mode="after")
     def production_is_safe(self) -> Self:
-        if self.is_production and not self.smtp_host:
-            raise ValueError("SMTP_HOST is required in production, or nobody can reset a password")
         if self.is_production and not self.app_url.startswith("https://"):
             raise ValueError("APP_URL must start with https:// in production")
         return self
 
     @property
+    def has_email(self) -> bool:
+        """Without an email service, development prints emails and production can't send any."""
+        return bool(self.smtp_host) or not self.is_production
+
+    @property
     def has_github(self) -> bool:
         return bool(self.github_client_id and self.github_client_secret.get_secret_value())
+
+    @property
+    def admins(self) -> set[str]:
+        return {
+            name.strip().lower() for name in self.admin_github_logins.split(",") if name.strip()
+        }
 
     @property
     def is_production(self) -> bool:

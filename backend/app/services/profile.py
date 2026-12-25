@@ -1,10 +1,12 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from app.core.errors import AppError, NotFoundError
+from app.core.config import Settings
+from app.core.errors import AppError, ForbiddenError, NotFoundError
 from app.domain import accountability
 from app.domain.levels import Experience, current_level, starting_level
 from app.models import Notification, User, UserSkill
+from app.models.project import FINISHED
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.user import (
     FinishedWork,
@@ -19,13 +21,15 @@ from app.services.readiness import Readiness
 
 
 class ProfileService:
-    def __init__(self, uow: UnitOfWork, clock: Clock) -> None:
+    def __init__(self, uow: UnitOfWork, settings: Settings, clock: Clock) -> None:
         self._uow = uow
+        self._settings = settings
         self._clock = clock
 
     def me(self, user: User) -> MeResponse:
         record = Presenter(self._uow, None).record(user)
-        problem = Readiness(self._uow).join_problem(user)
+        ready = Readiness(self._uow, self._settings)
+        problem = ready.join_problem(user)
         return MeResponse(
             id=user.id,
             name=user.name,
@@ -43,11 +47,15 @@ class ProfileService:
             github_login=user.github_login,
             is_onboarded=user.onboarded_at is not None,
             is_accountable=user.accountable_at is not None,
+            is_mentor=user.is_mentor,
+            is_admin=self._is_admin(user),
+            start_problem=ready.start_problem(user),
             can_join=not problem,
             join_problem=problem,
             record=record,
             unread=self._uow.notifications.unread(user.id),
             requests_waiting=len(self._uow.requests.received(user.id)),
+            reviews_waiting=sum(r.reviewer_id == user.id for r in self._uow.reviews.waiting()),
         )
 
     def update(self, user: User, changes: ProfileUpdate) -> MeResponse:
@@ -98,6 +106,9 @@ class ProfileService:
                         role=membership.role.name,
                         credit=membership.credit,
                         finished_at=project.finished_at,
+                        rank=project.rank,
+                        repo_url=project.repo_url,
+                        live_url=project.live_url,
                         confirmed_by=[person(c.user) for c in membership.confirmations],
                     )
                 )
@@ -112,10 +123,32 @@ class ProfileService:
             languages=user.languages,
             skills=[SkillResponse.model_validate(skill) for skill in user.skills],
             github_login=user.github_login,
+            is_mentor=user.is_mentor,
+            mentored=self._uow.projects.owned_count(user.id, FINISHED),
             record=record,
             work=work,
             joined_at=user.created_at,
         )
+
+    def _is_admin(self, user: User) -> bool:
+        # GitHub vouches for the name. An email address here is only what somebody typed.
+        return user.github_id is not None and user.github_login.lower() in self._settings.admins
+
+    def set_mentor(self, admin: User, user_id: UUID, is_mentor: bool) -> None:
+        if not self._is_admin(admin):
+            raise ForbiddenError("Only an admin can choose mentors.")
+        user = self._uow.user(user_id)
+        if user is None:
+            raise NotFoundError("We can’t find that person.")
+        if is_mentor and not user.is_mentor:
+            self._uow.notifications.add(
+                user_id=user.id,
+                text="You’re a mentor now. You can start projects and review finished ones.",
+                path="/projects/new",
+                now=self._clock.now(),
+            )
+        user.is_mentor = is_mentor
+        self._uow.commit()
 
     def answer_check(self, user: User, answers: dict[str, int]) -> list[accountability.Question]:
         """Returns the questions to try again. None left means they passed."""

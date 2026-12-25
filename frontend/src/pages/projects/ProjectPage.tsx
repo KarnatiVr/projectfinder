@@ -8,10 +8,12 @@ import { CopyLink } from '@/components/CopyLink';
 import { TextArea } from '@/components/Fields';
 import { FitReasons } from '@/components/FitReasons';
 import { PageTitle } from '@/components/PageTitle';
+import { ProjectLinks, Rank, RANK_MEANS } from '@/components/Rank';
+import { Requirements } from '@/components/Requirements';
 import { FormError, Loading, Problem } from '@/components/Status';
 import { useLoad } from '@/hooks/useLoad';
 import { useSubmit } from '@/hooks/useSubmit';
-import { count, dayNames, list, recordText } from '@/lib/format';
+import { count, dayNames, list } from '@/lib/format';
 
 export function ProjectPage() {
   const { id } = useParams();
@@ -38,6 +40,10 @@ export function ProjectPage() {
               <CopyLink label="Copy link to share" />
             </div>
           </div>
+          <section className="stack">
+            <h2>{project.status === 'finished' ? 'What it does' : 'It’s finished when'}</h2>
+            <Requirements items={project.requirements} />
+          </section>
           <dl className="list">
             {facts.map(([name, value]) => (
               <div key={name} className="row spread">
@@ -49,11 +55,13 @@ export function ProjectPage() {
           <section className="stack">
             <h2>The team</h2>
             <ul className="list">
-              {project.roles.map((role) => (
+              {project.roles.slice(1).map((role) => (
                 <li key={role.id} className="row spread">
                   <div className="stack tight">
                     <strong>{role.name}</strong>
-                    <span className="soft small">{list(role.skills)}</span>
+                    {!!role.skills.length && (
+                      <span className="soft small">{list(role.skills)}</span>
+                    )}
                   </div>
                   {role.member ? (
                     <PersonLink person={role.member} />
@@ -65,10 +73,12 @@ export function ProjectPage() {
             </ul>
           </section>
           <section className="stack">
-            <h2>Started by</h2>
+            <h2>The mentor</h2>
             <div>
               <PersonLink person={project.owner} />
-              <p className="soft">{recordText(project.owner_record)}</p>
+              <p className="soft">
+                Writes the requirements and tasks, and helps when the team is stuck.
+              </p>
             </div>
           </section>
         </div>
@@ -92,11 +102,28 @@ function Join({ project, onChange }: { project: ProjectDetail; onChange: () => v
   const { pathname } = useLocation();
   const { run, isBusy, error } = useSubmit();
 
+  if (project.status === 'review') {
+    return (
+      <section className="box stack">
+        <h2>Being reviewed</h2>
+        <p>The team handed it in, and a mentor is testing it.</p>
+        {['owner', 'member'].includes(project.my_place) && (
+          <Link className="button" to={`/team/${project.id}`}>
+            Open the team space
+          </Link>
+        )}
+      </section>
+    );
+  }
   if (project.status !== 'open') {
     return (
       <section className="box stack">
-        <h2>Finished</h2>
-        <p>This team built it together. Open a teammate’s profile to see what they did.</p>
+        <div className="row spread">
+          <h2>Finished</h2>
+          {project.rank && <Rank rank={project.rank} />}
+        </div>
+        <p>{RANK_MEANS[project.rank]} Tested by a mentor from outside the team.</p>
+        <ProjectLinks liveUrl={project.live_url} repoUrl={project.repo_url} />
       </section>
     );
   }

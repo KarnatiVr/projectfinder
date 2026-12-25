@@ -3,11 +3,13 @@ import { Link } from 'react-router';
 import { api } from '@/api/client';
 import { Field } from '@/components/Fields';
 import { PageTitle } from '@/components/PageTitle';
+import { useCatalog } from '@/auth/AuthContext';
 import { FormError } from '@/components/Status';
 import { useSubmit } from '@/hooks/useSubmit';
 import { AuthLayout } from './AuthLayout';
 
 export function ForgotPasswordPage() {
+  const { has_email: hasEmail } = useCatalog();
   const [email, setEmail] = useState('');
   const [isSent, setIsSent] = useState(false);
   const { onSubmit, isBusy, error } = useSubmit();
@@ -15,7 +17,9 @@ export function ForgotPasswordPage() {
   return (
     <AuthLayout title={isSent ? 'Check your email' : 'Reset your password'}>
       <PageTitle>Reset your password</PageTitle>
-      {isSent ? (
+      {!hasEmail ? (
+        <p>Password reset by email isn’t available yet.</p>
+      ) : isSent ? (
         <p>
           If {email} has an account, a reset link is on its way. It works for 30 minutes. Look in
           spam if you don’t see it.

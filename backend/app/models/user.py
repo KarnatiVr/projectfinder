@@ -29,6 +29,7 @@ class User(Base):
     github_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     github_login: Mapped[str] = mapped_column(String(60), default="")
     onboarded_at: Mapped[datetime | None]
+    is_mentor: Mapped[bool] = mapped_column(default=False)  # given by an admin
     accountable_at: Mapped[datetime | None]  # passed the check for starting projects
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

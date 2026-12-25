@@ -2,12 +2,14 @@
 
 export interface Catalog {
   levels: string[];
+  ranks: string[];
   statuses: string[];
   roles: string[];
   topics: string[];
   languages: string[];
   skills: string[];
   has_github: boolean;
+  has_email: boolean;
 }
 
 export interface Person {
@@ -42,11 +44,15 @@ export interface Me {
   github_login: string;
   is_onboarded: boolean;
   is_accountable: boolean;
+  is_mentor: boolean;
+  is_admin: boolean;
+  start_problem: string;
   can_join: boolean;
   join_problem: string;
   record: TrackRecord;
   unread: number;
   requests_waiting: number;
+  reviews_waiting: number;
 }
 
 export interface Experience {
@@ -77,6 +83,9 @@ export interface FinishedWork {
   role: string;
   credit: string;
   finished_at: string;
+  rank: string;
+  repo_url: string;
+  live_url: string;
   confirmed_by: Person[];
 }
 
@@ -91,6 +100,8 @@ export interface PublicProfile {
   languages: string[];
   skills: Skill[];
   github_login: string;
+  is_mentor: boolean;
+  mentored: number;
   record: TrackRecord;
   work: FinishedWork[];
   joined_at: string;
@@ -135,7 +146,7 @@ export interface Project {
   hours_per_week: number;
   days: number[];
   languages: string[];
-  status: 'open' | 'finished' | 'closed';
+  status: 'open' | 'review' | 'finished' | 'closed';
   created_at: string;
   owner: Person;
   open_roles: Role[];
@@ -144,7 +155,17 @@ export interface Project {
   is_saved: boolean;
 }
 
+export interface Requirement {
+  id: string;
+  text: string;
+  is_met: boolean;
+}
+
 export interface ProjectDetail extends Project {
+  requirements: Requirement[];
+  rank: string;
+  repo_url: string;
+  live_url: string;
   roles: Role[];
   owner_record: TrackRecord;
   my_place: 'visitor' | 'none' | 'pending' | 'member' | 'owner';
@@ -165,7 +186,7 @@ export interface ProjectCreate {
   hours_per_week: number;
   days: number[];
   languages: string[];
-  my_role: RoleInput;
+  requirements: string[];
   roles: RoleInput[];
 }
 
@@ -212,7 +233,7 @@ export interface Requests {
 export interface TeamCard {
   id: string;
   title: string;
-  status: 'open' | 'finished';
+  status: 'open' | 'review' | 'finished';
   role: string;
   team: Person[];
   needs_check_in: boolean;
@@ -246,9 +267,42 @@ export type Stage = 'todo' | 'doing' | 'done';
 export interface Task {
   id: string;
   title: string;
+  details: string;
   week: number;
   stage: Stage;
   assignee_id: string | null;
+  commit_sha: string;
+  commit_url: string;
+  commit_author: string;
+  sent_back: string;
+}
+
+export interface SetupStep {
+  key: string;
+  name: string;
+  needs_link: boolean;
+  can_skip: boolean;
+  is_done: boolean;
+  is_skipped: boolean;
+  url: string;
+  done_by: Person | null;
+}
+
+export interface Activity {
+  days: { day: string; commits: number }[];
+  by_person: Record<string, number>;
+  last_commit_at: string | null;
+  checked_at: string | null;
+  is_quiet: boolean;
+}
+
+export interface Review {
+  id: string;
+  reviewer: Person | null;
+  submitted_at: string;
+  decided_at: string | null;
+  is_approved: boolean;
+  feedback: string;
 }
 
 export interface Message {
@@ -264,6 +318,11 @@ export interface Workspace {
   week: number;
   shared_days: number[];
   can_leave_freely: boolean;
+  requirements: Requirement[];
+  setup: SetupStep[];
+  activity: Activity;
+  submit_problem: string;
+  review: Review | null;
   members: Member[];
   tasks: Task[];
   messages: Message[];
@@ -274,4 +333,57 @@ export interface CheckQuestion {
   id: string;
   text: string;
   options: string[];
+}
+
+export interface ReviewCard {
+  project_id: string;
+  title: string;
+  topic: string;
+  mentor: Person;
+  reviewer: Person | null;
+  submitted_at: string;
+}
+
+export interface ReviewQueue {
+  mine: ReviewCard[];
+  free: ReviewCard[];
+}
+
+export interface ReviewDetail {
+  project_id: string;
+  title: string;
+  summary: string;
+  topic: string;
+  level: string;
+  weeks: number;
+  mentor: Person;
+  is_mine: boolean;
+  submitted_at: string;
+  requirements: Requirement[];
+  setup: SetupStep[];
+  tasks: Task[];
+  team: { person: Person; role: string; tasks: number; commits: number }[];
+  evidence: {
+    lines: number;
+    is_tiny: boolean;
+    gate: string;
+    bugs: number;
+    vulnerabilities: number;
+    smells: number;
+    coverage: number | null;
+  };
+  earlier_feedback: string;
+}
+
+export interface ShowcaseCard {
+  id: string;
+  title: string;
+  summary: string;
+  topic: string;
+  rank: string;
+  repo_url: string;
+  live_url: string;
+  finished_at: string;
+  team: Person[];
+  mentor: Person;
 }

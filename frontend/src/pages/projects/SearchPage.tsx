@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import type { Project } from '@/api/types';
 import { useCatalog } from '@/auth/AuthContext';
 import { Field, Select } from '@/components/Fields';
@@ -85,13 +85,10 @@ export function SearchPage() {
         <Empty title={query.size ? 'Nothing matches that' : 'No open projects yet'}>
           <p>
             {query.size
-              ? 'Try fewer filters, or start the project you were looking for.'
-              : 'Be the first. People who match will see yours on their Matches page.'}
+              ? 'Try fewer filters.'
+              : 'Mentors are preparing the first ones. Look again soon.'}
           </p>
           <div className="row">
-            <Link className="button" to="/projects/new">
-              Start a project
-            </Link>
             {!!query.size && (
               <button
                 className="button quiet"

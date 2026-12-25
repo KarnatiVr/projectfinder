@@ -1,5 +1,5 @@
 import { useState, type MouseEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { api } from '@/api/client';
 import type { Feed, Project } from '@/api/types';
 import { useMe } from '@/auth/AuthContext';
@@ -42,6 +42,7 @@ export function FeedPage() {
     onHide: (project) => void mark(() => api.put(`/projects/${project.id}/mark/hidden`)),
   };
 
+  if (me.is_mentor) return <Navigate to="/teams" replace />;
   if (error && !feed) return <Problem message={error.message} retry={reload} />;
   if (!feed) return <Loading />;
 
@@ -74,15 +75,11 @@ export function FeedPage() {
       ) : (
         <Empty title="No matches right now">
           <p>
-            New projects appear here as soon as one matches you. Until then, search all of them, or
-            start your own and let people come to you.
+            New projects appear here as soon as one matches you. Until then, search all of them.
           </p>
           <div className="row">
             <Link className="button" to="/projects">
               Search all projects
-            </Link>
-            <Link className="button quiet" to="/projects/new">
-              Start a project
             </Link>
           </div>
         </Empty>

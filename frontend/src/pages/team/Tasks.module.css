@@ -1,0 +1,41 @@
+.count,
+.sha {
+  font-family: var(--mono);
+  font-size: 15px;
+}
+
+.count {
+  color: var(--good);
+}
+
+.task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 32px;
+  padding: 18px 20px;
+}
+
+.task h4 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.done {
+  background: transparent;
+}
+
+.actions {
+  flex-shrink: 0;
+  gap: 8px 16px;
+}
+
+@media (max-width: 860px) {
+  .task {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 16px;
+  }
+}

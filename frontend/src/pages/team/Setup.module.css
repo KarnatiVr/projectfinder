@@ -1,0 +1,88 @@
+.count {
+  color: var(--good);
+  font-family: var(--mono);
+  font-size: 15px;
+}
+
+.steps {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.steps > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 20px;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.head:hover {
+  background: #1b2036;
+}
+
+.head:focus-visible {
+  outline-offset: -3px;
+}
+
+.head strong {
+  display: block;
+}
+
+.mark {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--violet);
+  border-radius: 50%;
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+.done .mark {
+  border-color: var(--good-tint);
+  background: var(--good-tint);
+  color: var(--good);
+}
+
+.body {
+  padding: 4px 24px 24px 68px;
+}
+
+.how {
+  display: grid;
+  gap: 10px;
+  padding-left: 20px;
+}
+
+.how li {
+  max-width: 68ch;
+  list-style: decimal;
+}
+
+.how li::marker {
+  color: var(--violet-light);
+  font-family: var(--mono);
+}
+
+@media (max-width: 860px) {
+  .head {
+    padding: 12px 14px;
+  }
+
+  .body {
+    padding: 4px 14px 20px;
+  }
+}
