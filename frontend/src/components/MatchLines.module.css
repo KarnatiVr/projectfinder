@@ -1,0 +1,40 @@
+.lines {
+  background: var(--panel-deep);
+  font-family: var(--mono);
+  font-size: 15px;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  gap: 8px;
+  padding: 8px 20px;
+}
+
+.met {
+  background: var(--good-tint);
+  color: var(--good);
+}
+
+.missing {
+  background: var(--bad-tint);
+  color: var(--bad);
+}
+
+.neutral {
+  color: var(--soft);
+}
+
+.note {
+  white-space: nowrap;
+}
+
+@media (max-width: 860px) {
+  .lines {
+    font-size: 14px;
+  }
+
+  .lines li {
+    padding: 8px 14px;
+  }
+}

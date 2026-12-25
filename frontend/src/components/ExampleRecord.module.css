@@ -1,0 +1,41 @@
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.title {
+  margin-top: 10px;
+  font-size: 24px;
+}
+
+.facts {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+
+.facts dt {
+  color: var(--soft);
+  font-size: 14.5px;
+}
+
+.facts dd {
+  font-weight: 500;
+}
+
+.confirmed {
+  max-width: none;
+  margin: 0 -28px -28px;
+  padding: 16px 28px;
+  background: var(--good-tint);
+  color: var(--good);
+  font-family: var(--mono);
+  font-size: 15px;
+}

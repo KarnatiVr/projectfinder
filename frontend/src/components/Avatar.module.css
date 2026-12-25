@@ -1,0 +1,45 @@
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.large {
+  width: 88px;
+  height: 88px;
+  font-size: 28px;
+}
+
+.colour0 {
+  background: var(--violet-tint);
+  color: var(--violet-light);
+}
+
+.colour1 {
+  background: #1c3154;
+  color: #a6cbff;
+}
+
+.colour2 {
+  background: #452040;
+  color: #ffb3dc;
+}
+
+.colour3 {
+  background: var(--good-tint);
+  color: var(--good);
+}
+
+.person {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}

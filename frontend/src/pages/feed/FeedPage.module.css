@@ -1,0 +1,95 @@
+.matches {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--panel);
+}
+
+.list h2 {
+  padding: 16px 20px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--soft);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.item strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.item > :last-child {
+  grid-column: 1 / -1;
+}
+
+.item:hover {
+  background: #1b2036;
+  text-decoration: none;
+}
+
+.item:focus-visible {
+  outline-offset: -3px;
+}
+
+.score {
+  color: var(--good);
+  font-family: var(--mono);
+  font-size: 14.5px;
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--line);
+  background: var(--panel-deep);
+}
+
+.part {
+  padding: 24px 20px;
+}
+
+.title {
+  font-size: 28px;
+}
+
+.bar {
+  padding: 10px 20px;
+  border-block: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--soft);
+}
+
+.end {
+  border-top: 1px solid var(--line);
+  padding-block: 18px;
+}
+
+@media (min-width: 861px) {
+  .item[aria-current] {
+    background: var(--panel-lit);
+    box-shadow: inset 4px 0 var(--violet);
+  }
+}
+
+/* On a phone the list stands alone, and a tap opens the project. */
+@media (max-width: 860px) {
+  .matches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .details {
+    display: none;
+  }
+}
